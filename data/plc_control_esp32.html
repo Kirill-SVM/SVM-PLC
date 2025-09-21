@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLC Control Interface - ESP32</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        h2, h3 {
+            color: #444;
+            margin-top: 20px;
+        }
+
+        .section {
+            margin-bottom: 20px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background-color: #fafafa;
+        }
+
+        .status-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+            padding: 10px;
+            background-color: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #e9ecef;
+        }
+
+        .connection-led {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 5px;
+            border: 2px solid #666;
+        }
+
+        .connection-led.connected {
+            background-color: #28a745;
+            border-color: #1e7e34;
+            box-shadow: 0 0 6px rgba(40, 167, 69, 0.6);
+        }
+
+        .connection-led.disconnected {
+            background-color: #dc3545;
+            border-color: #c82333;
+            box-shadow: 0 0 6px rgba(220, 53, 69, 0.6);
+        }
+
+        .connection-led.no-communication {
+            background-color: #ffc107;
+            border-color: #e0a800;
+            box-shadow: 0 0 6px rgba(255, 193, 7, 0.6);
+        }
+
+        .btn {
+            padding: 8px 16px;
+            margin: 2px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s;
+        }
+
+        .btn-compact {
+            padding: 4px 8px;
+            margin: 1px;
+            font-size: 12px;
+            min-height: 28px;
+        }
+
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0056b3;
+        }
+
+        .btn-danger {
+            background-color: #dc3545;
+            color: white;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background-color: #c82333;
+        }
+
+        .btn-warning {
+            background-color: #ffc107;
+            color: #212529;
+        }
+
+        .btn-warning:hover:not(:disabled) {
+            background-color: #e0a800;
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .action-field {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 15px;
+        }
+
+        .action-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .action-group-label {
+            font-weight: bold;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 3px;
+        }
+
+        .module {
+            border: 1px solid #ccc;
+            margin: 10px 0;
+            padding: 15px;
+            border-radius: 5px;
+            background-color: white;
+        }
+
+        .module h3 {
+            margin-top: 0;
+            color: #333;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 5px;
+        }
+
+        .channels {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .channel {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px;
+            border: 1px solid #e0e0e0;
+            border-radius: 3px;
+            background-color: #f9f9f9;
+        }
+
+        .channel label {
+            flex: 1;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .digital-output {
+            background-color: #e8f5e8;
+            border-color: #c3e6c3;
+        }
+
+        .digital-input {
+            background-color: #e8f0ff;
+            border-color: #b3d9ff;
+        }
+
+        .analog-input {
+            background-color: #fff3e0;
+            border-color: #ffcc80;
+        }
+
+        .analog-output {
+            background-color: #f3e5f5;
+            border-color: #ce93d8;
+        }
+
+        /* Toggle switches for digital outputs */
+        .toggle-switch {
+            position: relative;
+            width: 50px;
+            height: 24px;
+        }
+
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: #2196F3;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+
+        /* Status indicators for digital inputs */
+        .status-indicator {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid #666;
+            background-color: #ccc;
+        }
+
+        .status-indicator.active {
+            background-color: #4CAF50;
+            border-color: #45a049;
+        }
+
+        /* Analog outputs (AO) input fields */
+        .analog-output input {
+            width: 60px;
+            padding: 4px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            text-align: center;
+        }
+
+        .analog-output .unit {
+            font-size: 12px;
+            color: #666;
+            margin-left: 5px;
+        }
+
+        .analog-output button {
+            margin-left: 5px;
+            padding: 4px 8px;
+            font-size: 12px;
+        }
+
+        /* Display for analog inputs */
+        .analog-value {
+            font-weight: bold;
+            color: #333;
+            background-color: #f0f0f0;
+            padding: 4px 8px;
+            border-radius: 3px;
+            border: 1px solid #ddd;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .analog-unit {
+            font-size: 12px;
+            color: #666;
+            margin-left: 5px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+        }
+
+        .log {
+            background-color: #000;
+            color: #0f0;
+            font-family: 'Courier New', monospace;
+            padding: 10px;
+            border-radius: 4px;
+            height: 200px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            font-size: 12px;
+            border: 1px solid #444;
+        }
+
+        .log.hidden {
+            display: none;
+        }
+
+        .plc-info {
+            display: none;
+            background-color: #e8f5e8;
+            border: 1px solid #c3e6c3;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 15px;
+        }
+
+        .plc-info h3 {
+            margin-top: 0;
+            color: #2e7d32;
+        }
+
+        #fileUpload {
+            margin: 10px 0;
+        }
+
+        .upload-section {
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            border: 1px solid #e9ecef;
+            margin-bottom: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PLC Control Interface</h1>
+        
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div id="connectionStatus">
+                <span class="connection-led disconnected" id="connectionLED"></span>
+                <span id="connectionText">Not connected</span>
+            </div>
+            
+            <div style="margin-left: auto; display: flex; gap: 5px;">
+                <button id="connectBtn" class="btn btn-primary btn-compact">Connect</button>
+                <button id="disconnectBtn" class="btn btn-danger btn-compact" disabled>Disconnect</button>
+                <button id="reloadBtn" class="btn btn-primary btn-compact" onclick="location.reload()">Reload</button>
+            </div>
+        </div>
+
+        <!-- PLC Information -->
+        <div id="plcInfo" class="plc-info">
+            <h3>PLC Information</h3>
+            <div id="plcDetails"></div>
+        </div>
+
+        <!-- Channel List Upload -->
+        <div class="upload-section">
+            <h3>Channel Configuration</h3>
+            <input type="file" id="fileUpload" accept=".txt,.csv,.ods" />
+            <button onclick="plcController.handleFileUpload()" class="btn btn-primary btn-compact">Upload Channel List</button>
+            <p style="margin: 5px 0; font-size: 12px; color: #666;">
+                Upload a channel configuration file to define module names and channel descriptions.
+            </p>
+        </div>
+
+        <!-- Device Actions -->
+        <div class="section">
+            <h3>Device Actions</h3>
+            <div class="action-field">
+                <div class="action-group">
+                    <span class="action-group-label">LED Tests:</span>
+                    <button id="blinkBtn" class="btn-warning btn-compact" disabled>Blink LED1</button>
+                </div>
+                <div class="action-group">
+                    <span class="action-group-label">Audio Tests:</span>
+                    <button id="beepBtn" class="btn-warning btn-compact" disabled>Beep 3 times</button>
+                </div>
+                <div class="action-group">
+                    <span class="action-group-label">System:</span>
+                    <button id="setClockBtn" class="btn-primary btn-compact" disabled onclick="plcController.setPlcClock()">Set PLC Clock</button>
+                </div>
+                <!-- Future actions can be added here -->
+            </div>
+        </div>
+
+        <!-- Modules Container -->
+        <div id="modulesContainer"></div>
+
+        <!-- Module Information Table -->
+        <div class="section">
+            <h3>Module Overview</h3>
+            <div style="overflow-x: auto;">
+                <table id="moduleTable">
+                    <thead>
+                        <tr>
+                            <th>Module</th>
+                            <th>Type</th>
+                            <th>Digital Inputs</th>
+                            <th>Digital Outputs</th>
+                            <th>Analog Inputs</th>
+                            <th>Analog Outputs</th>
+                            <th>Status</th>
+                            <th>Log</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Modules will be populated here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Output Log -->
+        <div class="section">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px;">
+                <h3>Output Log</h3>
+                <div>
+                    <button id="clearLogBtn" class="btn-primary btn-compact" onclick="plcController.clearLog()">Clear Log</button>
+                    <button id="toggleLogBtn" class="btn-primary btn-compact" onclick="plcController.toggleLog()">Hide Log</button>
+                </div>
+            </div>
+            <div class="log" id="logOutput"></div>
+        </div>
+    </div>
+
+    <script>
+        class PLCController {
+            constructor() {
+                // Remove serial port properties, use HTTP instead
+                this.isConnected = false;
+                this.modules = [];
+                this.commandQueue = [];
+                this.isProcessingCommand = false;
+                this.pollingInterval = null;
+                this.responseTimeout = 2000;
+
+                // Communication monitoring
+                this.lastCommunication = null;
+                this.communicationTimeout = 5000;
+                this.communicationCheckInterval = null;
+
+                // Channel list
+                this.channelList = [];
+                
+                this.initializeUI();
+                this.setupEventListeners();
+                
+                // Load channel list after DOM initialization
+                setTimeout(() => this.loadChannelList(), 100);
+            }
+
+            async loadChannelList() {
+                try {
+                    this.log('Loading channelList.txt...');
+                    const response = await fetch('/channelList.txt');
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    
+                    const text = await response.text();
+                    this.channelList = this.parseChannelList(text);
+                    this.log(`channelList.txt successfully loaded: ${this.channelList.length} channels`);
+                    
+                    // Update modules if already loaded
+                    if (this.modules.length > 0) {
+                        this.log('Updating modules with new channel data...');
+                        this.updateModulesWithChannelData();
+                        this.updateModuleTable();
+                        this.renderModules();
+                    }
+                } catch (error) {
+                    this.log(`Error loading channel list: ${error.message}`);
+                    this.log('Using generic channel names as fallback...');
+                }
+            }
+
+            initializeUI() {
+                this.connectBtn = document.getElementById('connectBtn');
+                this.disconnectBtn = document.getElementById('disconnectBtn');
+                this.blinkBtn = document.getElementById('blinkBtn');
+                this.beepBtn = document.getElementById('beepBtn');
+                this.setClockBtn = document.getElementById('setClockBtn');
+                this.statusDiv = document.getElementById('connectionStatus');
+                this.connectionLED = document.getElementById('connectionLED');
+                this.connectionText = document.getElementById('connectionText');
+                this.plcInfoDiv = document.getElementById('plcInfo');
+                this.modulesContainer = document.getElementById('modulesContainer');
+                this.logOutput = document.getElementById('logOutput');
+                this.toggleLogBtn = document.getElementById('toggleLogBtn');
+                
+                // Initialize log management
+                this.maxLogEntries = 100;
+                this.logEntryCount = 0;
+                this.logVisible = true;
+            }
+
+            setupEventListeners() {
+                this.connectBtn.addEventListener('click', () => this.connect());
+                this.disconnectBtn.addEventListener('click', () => this.disconnect());
+                this.blinkBtn.addEventListener('click', () => this.blinkLED1());
+                this.beepBtn.addEventListener('click', () => this.beep3Times());
+                
+                // Cleanup when closing the page
+                window.addEventListener('beforeunload', () => this.cleanup());
+                window.addEventListener('unload', () => this.cleanup());
+            }
+
+            // Replace serial communication with HTTP requests
+            async connect() {
+                try {
+                    this.log('Connecting to PLC via ESP32...');
+                    
+                    const response = await fetch('/api/connect', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`Connection failed: ${response.status}`);
+                    }
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        this.isConnected = true;
+                        this.updateConnectionStatus(true);
+                        this.log('Connected to PLC successfully');
+                        
+                        // Start polling for status
+                        this.startPolling();
+                        this.startCommunicationMonitoring();
+                        
+                        // Request PLC information
+                        await this.requestPlcInfo();
+                    } else {
+                        throw new Error(result.message || 'Connection failed');
+                    }
+                } catch (error) {
+                    this.log(`Connection error: ${error.message}`);
+                    this.updateConnectionStatus(false);
+                }
+            }
+
+            async disconnect() {
+                try {
+                    const response = await fetch('/api/disconnect', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    this.cleanup();
+                    this.log('Disconnected from PLC');
+                } catch (error) {
+                    this.log(`Disconnect error: ${error.message}`);
+                } finally {
+                    this.updateConnectionStatus(false);
+                }
+            }
+
+            async sendCommand(command) {
+                try {
+                    const response = await fetch('/api/command', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ command: command })
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`Command failed: ${response.status}`);
+                    }
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        this.lastCommunication = Date.now();
+                        this.updateConnectionStatus(true, true);
+                        return result.response || '';
+                    } else {
+                        throw new Error(result.message || 'Command failed');
+                    }
+                } catch (error) {
+                    this.log(`Command error: ${error.message}`);
+                    this.updateConnectionStatus(true, false);
+                    throw error;
+                }
+            }
+
+            async requestPlcInfo() {
+                try {
+                    const infoResponse = await this.sendCommand('INFO');
+                    this.displayPlcInfo(infoResponse);
+                    
+                    const modulesResponse = await this.sendCommand('MODULES');
+                    this.parseModulesResponse(modulesResponse);
+                } catch (error) {
+                    this.log(`Error requesting PLC info: ${error.message}`);
+                }
+            }
+
+            async pollModuleStatus() {
+                if (!this.isConnected) return;
+                
+                try {
+                    const response = await fetch('/api/status', {
+                        method: 'GET',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    if (response.ok) {
+                        const result = await response.json();
+                        if (result.success && result.modules) {
+                            this.updateModulesFromStatus(result.modules);
+                            this.lastCommunication = Date.now();
+                            this.updateConnectionStatus(true, true);
+                        }
+                    }
+                } catch (error) {
+                    console.log(`Polling error: ${error.message}`);
+                    this.updateConnectionStatus(true, false);
+                }
+            }
+
+            async setPlcClock() {
+                this.setClockBtn.disabled = true;
+                this.log('Setting PLC clock to current system time...');
+                
+                try {
+                    const response = await fetch('/api/setclock', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`Set clock failed: ${response.status}`);
+                    }
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        this.log('PLC clock successfully updated');
+                    } else {
+                        throw new Error(result.message || 'Set clock failed');
+                    }
+                } catch (error) {
+                    this.log(`Error setting PLC clock: ${error.message}`);
+                } finally {
+                    this.setClockBtn.disabled = false;
+                }
+            }
+
+            async blinkLED1() {
+                this.blinkBtn.disabled = true;
+                this.log('Blinking LED1...');
+                
+                try {
+                    await this.sendCommand('BLINK_LED1');
+                    this.log('LED1 blink command sent');
+                } catch (error) {
+                    this.log(`Error blinking LED1: ${error.message}`);
+                } finally {
+                    this.blinkBtn.disabled = false;
+                }
+            }
+
+            async beep3Times() {
+                this.beepBtn.disabled = true;
+                this.log('Starting 3x beep...');
+                
+                try {
+                    await this.sendCommand('BEEP_3X');
+                    this.log('3x beep command sent');
+                } catch (error) {
+                    this.log(`Error during beep: ${error.message}`);
+                } finally {
+                    this.beepBtn.disabled = false;
+                }
+            }
+
+            // Keep existing UI methods but adapt for HTTP communication
+            updateConnectionStatus(connected, communicating = true) {
+                if (connected) {
+                    if (communicating) {
+                        this.connectionLED.className = 'connection-led connected';
+                        this.connectionText.textContent = 'Connected';
+                        this.lastCommunication = Date.now();
+                    } else {
+                        this.connectionLED.className = 'connection-led no-communication';
+                        this.connectionText.textContent = 'No communication';
+                    }
+                    this.connectBtn.disabled = true;
+                    this.disconnectBtn.disabled = false;
+                    this.blinkBtn.disabled = !communicating;
+                    this.beepBtn.disabled = !communicating;
+                    this.setClockBtn.disabled = !communicating;
+                } else {
+                    this.connectionLED.className = 'connection-led disconnected';
+                    this.connectionText.textContent = 'Not connected';
+                    this.connectBtn.disabled = false;
+                    this.disconnectBtn.disabled = true;
+                    this.blinkBtn.disabled = true;
+                    this.beepBtn.disabled = true;
+                    this.setClockBtn.disabled = true;
+                    this.plcInfoDiv.style.display = 'none';
+                    this.modulesContainer.innerHTML = '';
+                }
+            }
+
+            startPolling() {
+                if (this.pollingInterval) {
+                    clearInterval(this.pollingInterval);
+                }
+                this.pollingInterval = setInterval(() => this.pollModuleStatus(), 1000);
+            }
+
+            startCommunicationMonitoring() {
+                if (this.communicationCheckInterval) {
+                    clearInterval(this.communicationCheckInterval);
+                }
+                
+                this.communicationCheckInterval = setInterval(() => {
+                    if (this.lastCommunication && 
+                        Date.now() - this.lastCommunication > this.communicationTimeout) {
+                        this.updateConnectionStatus(true, false);
+                    }
+                }, 1000);
+            }
+
+            cleanup() {
+                this.isConnected = false;
+                if (this.pollingInterval) {
+                    clearInterval(this.pollingInterval);
+                    this.pollingInterval = null;
+                }
+                if (this.communicationCheckInterval) {
+                    clearInterval(this.communicationCheckInterval);
+                    this.communicationCheckInterval = null;
+                }
+            }
+
+            log(message) {
+                const timestamp = new Date().toLocaleTimeString();
+                const logMessage = `[${timestamp}] ${message}`;
+                
+                // Auto-cleanup old entries
+                if (this.logEntryCount >= this.maxLogEntries) {
+                    const lines = this.logOutput.textContent.split('\n');
+                    const keepLines = lines.slice(-(this.maxLogEntries - 10));
+                    this.logOutput.textContent = keepLines.join('\n');
+                    this.logEntryCount = keepLines.length;
+                }
+                
+                this.logOutput.textContent += logMessage + '\n';
+                this.logEntryCount++;
+                
+                // Auto-scroll only if log is visible
+                if (this.logVisible) {
+                    this.logOutput.scrollTop = this.logOutput.scrollHeight;
+                }
+            }
+
+            clearLog() {
+                this.logOutput.textContent = '';
+                this.logEntryCount = 0;
+                this.log('Log cleared');
+            }
+
+            toggleLog() {
+                this.logVisible = !this.logVisible;
+                const logDiv = document.getElementById('logOutput');
+                
+                if (this.logVisible) {
+                    logDiv.classList.remove('hidden');
+                    this.toggleLogBtn.textContent = 'Hide Log';
+                    // Auto-scroll when showing
+                    logDiv.scrollTop = logDiv.scrollHeight;
+                } else {
+                    logDiv.classList.add('hidden');
+                    this.toggleLogBtn.textContent = 'Show Log';
+                }
+            }
+
+            // Additional methods for module handling, parsing, etc.
+            // (Include the rest of your existing methods here, adapted for HTTP)
+            
+            // Placeholder methods - you'll need to adapt your existing methods
+            displayPlcInfo(info) {
+                // Display PLC information
+                this.plcInfoDiv.style.display = 'block';
+                document.getElementById('plcDetails').innerHTML = `<pre>${info}</pre>`;
+            }
+
+            parseModulesResponse(response) {
+                // Parse modules response and update UI
+                // Adapt your existing module parsing logic
+            }
+
+            updateModulesFromStatus(moduleData) {
+                // Update module status from polling
+                // Adapt your existing status update logic
+            }
+
+            parseChannelList(text) {
+                // Parse channel list - keep your existing implementation
+                return [];
+            }
+
+            updateModulesWithChannelData() {
+                // Update modules with channel data - keep existing implementation
+            }
+
+            updateModuleTable() {
+                // Update module table - keep existing implementation
+            }
+
+            renderModules() {
+                // Render modules - keep existing implementation
+            }
+
+            handleFileUpload() {
+                // Handle file upload - adapt for ESP32
+                const fileInput = document.getElementById('fileUpload');
+                const file = fileInput.files[0];
+                
+                if (file) {
+                    const formData = new FormData();
+                    formData.append('channelList', file);
+                    
+                    fetch('/api/upload', {
+                        method: 'POST',
+                        body: formData
+                    })
+                    .then(response => response.json())
+                    .then(result => {
+                        if (result.success) {
+                            this.log('Channel list uploaded successfully');
+                            this.loadChannelList();
+                        } else {
+                            this.log(`Upload failed: ${result.message}`);
+                        }
+                    })
+                    .catch(error => {
+                        this.log(`Upload error: ${error.message}`);
+                    });
+                }
+            }
+        }
+
+        // Initialize the PLC controller when the page loads
+        let plcController;
+        document.addEventListener('DOMContentLoaded', () => {
+            plcController = new PLCController();
+        });
+    </script>
+</body>
+</html>

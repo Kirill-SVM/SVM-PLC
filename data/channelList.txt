@@ -1,0 +1,21 @@
+ModName	Type	Module	Channel	Name	Information	Offset	Scale	Unit	Log	Display	InputScaler	Comment	ePlan	Available
+Controller	DI	0	1	Button1										
+	DI	0	2	Button2										
+	DI	0	3	Button3										
+	DI	0	4	ON-Button										
+	DO	0	5	LED1										
+	DO	0	6	LED2										
+	DO	0	7	LED3										
+	DO	0	8	Status										
+														
+AI 0-10V	AI 0-10V	1	1	WaterLevel		0	10	V		p1b3		Water level 0-100%		
+	AI 0-10V	1	2	Pressure		0	2	bar		p1b4		Pressure sensor 0-20bar		
+	AI 0-10V	1	3											
+	AI 0-10V	1	4											
+	AI 0-10V	1	5											
+	AI 0-10V	1	6											
+	AI 0-10V	1	7											
+	AI 0-10V	1	8	P_setpointAnalog	External stack power setpoint 	0	10	%				needs to be added to EPLAN		
+														
+DO2 FUSE	DO	2	1	MV1	Solenoid valve					p1b22				
+	DO	2	2	MV2								new		
