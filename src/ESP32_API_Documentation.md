@@ -374,3 +374,117 @@ Access-Control-Allow-Origin: *
 Access-Control-Allow-Methods: GET, POST, OPTIONS
 Access-Control-Allow-Headers: Content-Type
 ```
+
+## OTA (Over-The-Air) Updates
+
+### Overview
+The ESP32 supports OTA firmware updates over WiFi, eliminating the need for physical USB connection during development and deployment.
+
+### OTA Configuration
+- **Hostname**: `ESP32-PLC-Control`
+- **Password**: `plc123456` (same as AP password)
+- **Port**: 3232 (default ArduinoOTA port)
+- **LED Indicator**: Blue LED shows OTA status
+
+### LED Status During OTA
+- **Solid Blue ON**: OTA update in progress
+- **Blinking Blue**: Update data transfer
+- **Rapid Flash**: OTA error occurred
+- **Blue OFF**: Normal operation / OTA complete
+
+### Upload Firmware via OTA (PlatformIO)
+
+1. **Add OTA upload configuration to platformio.ini:**
+```ini
+upload_protocol = espota
+upload_port = 192.168.12.123
+upload_flags = 
+    --auth=plc123456
+```
+
+2. **Upload firmware:**
+```bash
+pio run --target upload
+```
+
+### Upload Firmware via OTA (Arduino IDE)
+
+1. **Tools > Port** - Select "ESP32-PLC-Control at 192.168.12.123"
+2. **Tools > Upload Speed** - Any speed (OTA doesn't use serial speed)
+3. Click **Upload** button
+
+### Upload Firmware via Python Script
+
+```bash
+# Install Python OTA tool
+pip install esptool
+
+# Upload firmware
+python -m espota -i 192.168.12.123 -p 3232 -a plc123456 -f firmware.bin
+```
+
+**Example using espota.py directly:**
+```bash
+# Linux/macOS
+~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
+  -i 192.168.12.123 -p 3232 -a plc123456 -f .pio/build/esp32dev/firmware.bin
+
+# Windows PowerShell
+python $env:USERPROFILE\.platformio\packages\framework-arduinoespressif32\tools\espota.py `
+  -i 192.168.12.123 -p 3232 -a plc123456 -f .pio\build\esp32dev\firmware.bin
+```
+
+### OTA Update Limitations
+- Both ESP32 and computer must be on the same network
+- Requires sufficient free flash space (typically ~50% for OTA partition)
+- WiFi must be connected and stable
+- First upload must be via USB/serial
+- Filesystem (LittleFS) updates require separate upload command
+
+### Upload Filesystem via OTA
+```bash
+# PlatformIO - upload filesystem
+pio run --target uploadfs
+
+# Note: Filesystem OTA may require manual espota.py with --spiffs flag
+```
+
+### Troubleshooting OTA
+
+**Cannot find ESP32 on network:**
+- Verify ESP32 is powered and WiFi connected
+- Check IP address with `/api/info` endpoint
+- Ensure computer and ESP32 are on same network/VLAN
+- Try pinging the ESP32: `ping 192.168.12.123`
+
+**Authentication failed:**
+- Verify password is `plc123456`
+- Check upload_flags in platformio.ini
+
+**Upload timeout:**
+- Increase timeout in platformio.ini: `upload_flags = --timeout=60`
+- Check WiFi signal strength
+- Reduce network congestion
+
+**OTA not available:**
+- ESP32 may have rebooted - wait 30 seconds
+- Verify firmware has OTA code compiled in
+- Check blue LED for error flashing
+
+### Security Considerations
+- **Change default OTA password** in production environments
+- OTA is only available on local network (not over internet)
+- Consider disabling OTA in final production firmware
+- Use HTTPS or VPN for remote updates in production
+
+### Finding ESP32 on Network
+```bash
+# Linux/macOS - discover via mDNS
+ping ESP32-PLC-Control.local
+
+# Windows - use IP scanner or check router DHCP leases
+arp -a | findstr "08-d1-f9"
+
+# Use API to get current IP
+curl http://192.168.12.123/api/info
+```

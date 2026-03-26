@@ -4,9 +4,10 @@
 #include "LittleFS.h"
 #include <ArduinoJson.h>
 #include <time.h>
+#include <ArduinoOTA.h>
 
 // WiFi Configuration
-const char* ap_ssid = "PLC-Control-ESP32";
+const char* ap_ssid = "PLC-Control";
 const char* ap_password = "plc123456";
 
 // Optional: Station mode WiFi credentials
@@ -187,6 +188,7 @@ PLCController plc;
 
 // Function declarations
 void setupWiFi();
+void setupOTA();
 void setupWebServer();
 void setupAPIEndpoints();
 void handleFileUpload();
@@ -224,6 +226,9 @@ void setup() {
   
   // Setup WiFi
   setupWiFi();
+  
+  // Setup OTA updates
+  setupOTA();
   
   // Setup NTP for time synchronization
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
@@ -264,6 +269,66 @@ void setupWiFi() {
   WiFi.softAP(ap_ssid, ap_password);
   // Serial.println("Access Point created: " + String(ap_ssid));
   // Serial.println("AP IP address: " + WiFi.softAPIP().toString());
+}
+
+void setupOTA() {
+  // OTA hostname
+  ArduinoOTA.setHostname("ESP32-PLC-Control");
+  
+  // OTA password (optional but recommended)
+  ArduinoOTA.setPassword("plc123456");
+  
+  // OTA callbacks
+  ArduinoOTA.onStart([]() {
+    String type;
+    if (ArduinoOTA.getCommand() == U_FLASH) {
+      type = "sketch";
+    } else { // U_SPIFFS
+      type = "filesystem";
+      // Unmount filesystem if updating SPIFFS/LittleFS
+      LittleFS.end();
+    }
+    // Serial.println("Start updating " + type);
+    // Turn on LED to indicate OTA in progress
+    digitalWrite(LED_BLUE, LOW);
+  });
+  
+  ArduinoOTA.onEnd([]() {
+    // Serial.println("\nEnd");
+    digitalWrite(LED_BLUE, HIGH);
+  });
+  
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    // Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
+    // Blink LED during update
+    digitalWrite(LED_BLUE, (millis() % 200) < 100 ? LOW : HIGH);
+  });
+  
+  ArduinoOTA.onError([](ota_error_t error) {
+    // Serial.printf("Error[%u]: ", error);
+    if (error == OTA_AUTH_ERROR) {
+      // Serial.println("Auth Failed");
+    } else if (error == OTA_BEGIN_ERROR) {
+      // Serial.println("Begin Failed");
+    } else if (error == OTA_CONNECT_ERROR) {
+      // Serial.println("Connect Failed");
+    } else if (error == OTA_RECEIVE_ERROR) {
+      // Serial.println("Receive Failed");
+    } else if (error == OTA_END_ERROR) {
+      // Serial.println("End Failed");
+    }
+    // Flash LED rapidly on error
+    for (int i = 0; i < 10; i++) {
+      digitalWrite(LED_BLUE, LOW);
+      delay(100);
+      digitalWrite(LED_BLUE, HIGH);
+      delay(100);
+    }
+  });
+  
+  ArduinoOTA.begin();
+  // Serial.println("OTA ready");
+  // Serial.println("Hostname: ESP32-PLC-Control");
 }
 
 void setupWebServer() {
@@ -491,6 +556,7 @@ void handleFileUpload() {
 
 void loop() {
   server.handleClient();
+  ArduinoOTA.handle();
   
   // PLC heartbeat and monitoring
   // plc.heartbeat();
