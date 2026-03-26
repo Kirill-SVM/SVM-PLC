@@ -5,7 +5,41 @@ The ESP32 serves as a web server hosting the PLC control HTML interface and prov
 
 ## Base URL
 - **Local Access**: `http://192.168.4.1` (ESP32 AP mode)
-- **Network Access**: `http://[ESP32_IP]` (Station mode)
+- **Network Access**: `http://192.168.12.123` (Station mode - example)
+
+Replace `192.168.12.123` with your ESP32's actual IP address.
+
+## Quick Test Examples
+
+### Using curl (Linux/macOS/Windows Git Bash)
+```bash
+# Test connection
+curl http://192.168.12.123/
+
+# Connect to PLC
+curl -X POST http://192.168.12.123/api/connect -H "Content-Type: application/json" -d "{}"
+
+# Send LIST command
+curl -X POST http://192.168.12.123/api/command -H "Content-Type: application/json" -d '{"command":"list"}'
+```
+
+### Using PowerShell (Windows)
+```powershell
+# Test connection
+Invoke-RestMethod -Uri "http://192.168.12.123/"
+
+# Connect to PLC
+Invoke-RestMethod -Uri "http://192.168.12.123/api/connect" -Method POST -ContentType "application/json" -Body "{}"
+
+# Send LIST command
+Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"list"}'
+
+# Read digital input (module 4, channel 1)
+Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"4.1"}'
+
+# Set digital output ON (module 8, channel 3)
+Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"8.3=1"}'
+```
 
 ## Endpoints
 
@@ -16,11 +50,21 @@ Content-Type: text/html
 Description: Serves the main PLC control HTML interface
 ```
 
+**curl Example:**
+```bash
+curl http://192.168.12.123/
+```
+
 ### 2. Static Files
 ```
 GET /channelList.txt
 Content-Type: text/plain
 Description: Serves the channel list configuration file
+```
+
+**curl Example:**
+```bash
+curl http://192.168.12.123/channelList.txt
 ```
 
 ### 3. PLC Connection Management
@@ -38,6 +82,13 @@ Response: {
 Description: Establishes UART connection to PLC
 ```
 
+**curl Example:**
+```bash
+curl -X POST http://192.168.12.123/api/connect \
+  -H "Content-Type: application/json" \
+  -d "{}"
+```
+
 #### Disconnect from PLC
 ```
 POST /api/disconnect
@@ -48,6 +99,13 @@ Response: {
   "message": string
 }
 Description: Closes UART connection to PLC
+```
+
+**curl Example:**
+```bash
+curl -X POST http://192.168.12.123/api/disconnect \
+  -H "Content-Type: application/json" \
+  -d "{}"
 ```
 
 ### 4. PLC Command Interface
@@ -67,18 +125,27 @@ Response: {
 Description: Sends any command to PLC via UART
 ```
 
-#### Set PLC Clock
-```
-POST /api/setclock
-Content-Type: application/json
-Request Body: {}
-Response: {
-  "success": boolean,
-  "message": string,
-  "time_set": string,
-  "date_set": string
-}
-Description: Automatically sets PLC clock to ESP32 system time
+**curl Examples:**
+```bash
+# Send LIST command to get all modules
+curl -X POST http://192.168.12.123/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"command":"list"}'
+
+# Read digital input module 4, channel 1
+curl -X POST http://192.168.12.123/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"command":"G 4 1"}'
+
+# Set digital output module 8, channel 3 ON
+curl -X POST http://192.168.12.123/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"command":"S 8 3 1"}'
+
+# Set digital output module 8, channel 3 OFF
+curl -X POST http://192.168.12.123/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"command":"S 8 3 0"}'
 ```
 
 ### 5. PLC Status and Monitoring
@@ -104,6 +171,11 @@ Response: {
 Description: Returns current PLC connection status and module data
 ```
 
+**curl Example:**
+```bash
+curl http://192.168.12.123/api/status
+```
+
 #### Get System Information
 ```
 GET /api/info
@@ -125,6 +197,11 @@ Response: {
 Description: Returns ESP32 and PLC system information
 ```
 
+**curl Example:**
+```bash
+curl http://192.168.12.123/api/info
+```
+
 ### 6. Configuration Management
 
 #### Upload Channel List
@@ -138,6 +215,12 @@ Response: {
   "channels_loaded": number
 }
 Description: Uploads and processes new channel list file
+```
+
+**curl Example:**
+```bash
+curl -X POST http://192.168.12.123/api/upload \
+  -F "channelList=@channelList.txt"
 ```
 
 #### Get Current Configuration
@@ -158,6 +241,11 @@ Response: {
 Description: Returns current channel configuration
 ```
 
+**curl Example:**
+```bash
+curl http://192.168.12.123/api/config
+```
+
 ### 7. Direct PLC Actions
 
 #### Blink LED
@@ -172,6 +260,13 @@ Response: {
 Description: Commands PLC to blink LED1
 ```
 
+**curl Example:**
+```bash
+curl -X POST http://192.168.12.123/api/actions/blink \
+  -H "Content-Type: application/json" \
+  -d "{}"
+```
+
 #### Beep
 ```
 POST /api/actions/beep
@@ -182,6 +277,13 @@ Response: {
   "message": string
 }
 Description: Commands PLC to beep 3 times
+```
+
+**curl Example:**
+```bash
+curl -X POST http://192.168.12.123/api/actions/beep \
+  -H "Content-Type: application/json" \
+  -d "{}"
 ```
 
 #### Set Digital Output
@@ -200,6 +302,19 @@ Response: {
 Description: Sets a digital output on/off
 ```
 
+**curl Examples:**
+```bash
+# Turn ON digital output (module 8, channel 3)
+curl -X POST http://192.168.12.123/api/actions/digital_output \
+  -H "Content-Type: application/json" \
+  -d '{"module":8,"channel":3,"value":true}'
+
+# Turn OFF digital output (module 8, channel 3)
+curl -X POST http://192.168.12.123/api/actions/digital_output \
+  -H "Content-Type: application/json" \
+  -d '{"module":8,"channel":3,"value":false}'
+```
+
 #### Set Analog Output
 ```
 POST /api/actions/analog_output
@@ -214,6 +329,14 @@ Response: {
   "message": string
 }
 Description: Sets an analog output value
+```
+
+**curl Example:**
+```bash
+# Set analog output to 5.5V (module 9, channel 2)
+curl -X POST http://192.168.12.123/api/actions/analog_output \
+  -H "Content-Type: application/json" \
+  -d '{"module":9,"channel":2,"value":5.5}'
 ```
 
 ## Error Responses

@@ -10,14 +10,16 @@ const char* ap_ssid = "PLC-Control-ESP32";
 const char* ap_password = "plc123456";
 
 // Optional: Station mode WiFi credentials
-const char* sta_ssid = "-!-";
-const char* sta_password = "WLgejabSVMiBL&W!";
+const char* sta_ssid = "SVM Guests";
+const char* sta_password = "hkaGmsiWLAN";
 
 // Hardware Configuration
 #define PLC_SERIAL_RX 16
 #define PLC_SERIAL_TX 17
 #define PLC_BAUD_RATE 115200
-#define STATUS_LED 2
+#define LED_RED 4  // red LED on esp32-2432s028
+#define LED_GREEN 16   // green LED on esp32-2432s028
+#define LED_BLUE 17    // blue LED on esp32-2432s028
 
 // Communication settings
 #define COMMAND_TIMEOUT 100
@@ -87,6 +89,12 @@ public:
     
     // Serial.println("Sent to PLC: " + command);
     
+    // Determine if this is a multi-line command
+    String cmdUpper = command;
+    cmdUpper.toUpperCase();
+    cmdUpper.trim();
+    bool isMultiLineCommand = (cmdUpper == "LIST" || cmdUpper == "?");
+    
     // Wait for response
     String response = "";
     unsigned long startTime = millis();
@@ -96,10 +104,18 @@ public:
         char c = plcSerial.read();
         response += c;
         
-        // Check for common response terminators
-        if (response.endsWith("\r\n") || response.endsWith("\n") || 
-            response.endsWith("OK") || response.endsWith("ERROR")) {
-          break;
+        // Check for response terminators based on command type
+        if (isMultiLineCommand) {
+          // For LIST and ?, read until ">" is found
+          if (c == '>') {
+            break;
+          }
+        } else {
+          // For single-line commands, check for common terminators
+          if (response.endsWith("\r\n") || response.endsWith("\n") || 
+              response.endsWith("OK") || response.endsWith("ERROR")) {
+            break;
+          }
         }
         
         // Prevent buffer overflow
@@ -190,7 +206,12 @@ window.location = '/plc_control_esp32.html';
 
 void setup() {
   //Serial.begin(115200);
-  pinMode(STATUS_LED, OUTPUT);
+  pinMode(LED_RED, OUTPUT);
+  pinMode(LED_GREEN, OUTPUT);
+  pinMode(LED_BLUE, OUTPUT);
+  digitalWrite(LED_RED, HIGH);
+  digitalWrite(LED_GREEN, HIGH);
+  digitalWrite(LED_BLUE, HIGH);
   
   // Initialize LittleFS
   if (!LittleFS.begin(true)) {
@@ -261,33 +282,40 @@ void setupWebServer() {
     }
   });
   
-  // Serve static files
-  server.on("/plc_control_esp32.html", HTTP_GET, []() {
-    File file = LittleFS.open("/plc_control_esp32.html", "r");
-    if (file) {
-      server.streamFile(file, "text/html");
-      file.close();
-    } else {
-      server.send(404, "text/plain", "File not found");
-    }
-  });
-  
-  server.on("/channelList.txt", HTTP_GET, []() {
-    File file = LittleFS.open("/channelList.txt", "r");
-    if (file) {
-      server.streamFile(file, "text/plain");
-      file.close();
-    } else {
-      server.send(404, "text/plain", "Channel list not found");
-    }
-  });
   
   // API Endpoints
   setupAPIEndpoints();
   
-  // Handle 404
+  // Handle 404 - try to serve from LittleFS first
   server.onNotFound([]() {
-    server.send(404, "text/plain", "Not found");
+    String path = server.uri();
+    
+    // Try to serve file from LittleFS
+    if (LittleFS.exists(path)) {
+      File file = LittleFS.open(path, "r");
+      if (file) {
+        String contentType = "text/plain";
+        
+        // Determine content type based on file extension
+        if (path.endsWith(".html")) contentType = "text/html";
+        else if (path.endsWith(".css")) contentType = "text/css";
+        else if (path.endsWith(".js")) contentType = "application/javascript";
+        else if (path.endsWith(".json")) contentType = "application/json";
+        else if (path.endsWith(".png")) contentType = "image/png";
+        else if (path.endsWith(".gif")) contentType = "image/gif";
+        else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) contentType = "image/jpeg";
+        else if (path.endsWith(".ico")) contentType = "image/x-icon";
+        else if (path.endsWith(".svg")) contentType = "image/svg+xml";
+        else if (path.endsWith(".txt")) contentType = "text/plain";
+        
+        server.streamFile(file, contentType);
+        file.close();
+        return;
+      }
+    }
+    
+    // File not found
+    server.send(404, "text/plain", "Not found: " + path);
   });
 }
 
@@ -337,7 +365,14 @@ void setupAPIEndpoints() {
       
       if (request.containsKey("command")) {
         String command = request["command"];
-        String plcResponse = plc.sendCommand(command);
+        
+        // Use longer timeout for multi-line commands
+        String cmdUpper = command;
+        cmdUpper.toUpperCase();
+        cmdUpper.trim();
+        int timeout = (cmdUpper == "LIST" || cmdUpper == "?") ? 2000 : COMMAND_TIMEOUT;
+        
+        String plcResponse = plc.sendCommand(command, timeout);
         
         response["success"] = !plcResponse.startsWith("ERROR");
         response["message"] = plcResponse.startsWith("ERROR") ? "Command failed" : "Command sent successfully";
@@ -356,33 +391,6 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
   
-  // Set PLC clock
-  server.on("/api/setclock", HTTP_POST, []() {
-    DynamicJsonDocument response(512);
-    
-    if (plc.isConnected()) {
-      plc.setPlcClock();
-      response["success"] = true;
-      response["message"] = "PLC clock set successfully";
-      
-      // Get current time for confirmation
-      struct tm timeinfo;
-      if (getLocalTime(&timeinfo)) {
-        char timeStr[20], dateStr[20];
-        sprintf(timeStr, "%02d:%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-        sprintf(dateStr, "%02d.%02d.%02d", timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year - 100);
-        response["time_set"] = timeStr;
-        response["date_set"] = dateStr;
-      }
-    } else {
-      response["success"] = false;
-      response["message"] = "PLC not connected";
-    }
-    
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
   
   // Get status
   server.on("/api/status", HTTP_GET, []() {
@@ -407,60 +415,34 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
   
-  // Get system info
+  // Get system information
   server.on("/api/info", HTTP_GET, []() {
     DynamicJsonDocument response(1024);
+    
     response["success"] = true;
     
+    // ESP32 information
     JsonObject esp32Info = response.createNestedObject("esp32_info");
     esp32Info["free_heap"] = ESP.getFreeHeap();
-    esp32Info["uptime"] = millis();
+    esp32Info["uptime"] = millis() / 1000; // uptime in seconds
     esp32Info["wifi_status"] = WiFi.status() == WL_CONNECTED ? "connected" : "disconnected";
     esp32Info["ip_address"] = WiFi.localIP().toString();
-    esp32Info["ap_ip"] = WiFi.softAPIP().toString();
+    esp32Info["mac_address"] = WiFi.macAddress();
+    esp32Info["rssi"] = WiFi.RSSI();
+    esp32Info["ssid"] = WiFi.SSID();
     
+    // PLC information
     JsonObject plcInfo = response.createNestedObject("plc_info");
     plcInfo["connected"] = plc.isConnected();
+    plcInfo["uart_baud"] = PLC_BAUD_RATE;
+    plcInfo["last_communication"] = lastPlcCommunication;
+    
     if (plc.isConnected()) {
-      String info = plc.sendCommand("*IDN?", 2000);
-      if (!info.startsWith("ERROR")) {
-        plcInfo["info"] = info;
+      // Try to get PLC version/model info
+      String versionInfo = plc.sendCommand("*idn?", 1000);
+      if (!versionInfo.startsWith("ERROR")) {
+        plcInfo["version"] = versionInfo;
       }
-    }
-    
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-  
-  // Action endpoints
-  server.on("/api/actions/blink", HTTP_POST, []() {
-    DynamicJsonDocument response(256);
-    
-    if (plc.isConnected()) {
-      String result = plc.sendCommand("BLINK_LED1");
-      response["success"] = !result.startsWith("ERROR");
-      response["message"] = result.startsWith("ERROR") ? "Blink command failed" : "LED blink command sent";
-    } else {
-      response["success"] = false;
-      response["message"] = "PLC not connected";
-    }
-    
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-  
-  server.on("/api/actions/beep", HTTP_POST, []() {
-    DynamicJsonDocument response(256);
-    
-    if (plc.isConnected()) {
-      String result = plc.sendCommand("BEEP_3X");
-      response["success"] = !result.startsWith("ERROR");
-      response["message"] = result.startsWith("ERROR") ? "Beep command failed" : "Beep command sent";
-    } else {
-      response["success"] = false;
-      response["message"] = "PLC not connected";
     }
     
     String responseStr;
@@ -511,22 +493,24 @@ void loop() {
   server.handleClient();
   
   // PLC heartbeat and monitoring
-  plc.heartbeat();
+  // plc.heartbeat();
   
   // Status LED indication
   if (plc.isConnected()) {
+    digitalWrite(LED_RED, HIGH);
     // Slow blink when connected
-    if (millis() % 2000 < 100) {
-      digitalWrite(STATUS_LED, HIGH);
+    if (millis() % 2000 < 1000) {
+      digitalWrite(LED_GREEN, HIGH);
     } else {
-      digitalWrite(STATUS_LED, LOW);
+      digitalWrite(LED_GREEN, LOW);
     }
   } else {
+    digitalWrite(LED_GREEN, HIGH);
     // Fast blink when disconnected
-    if (millis() % 500 < 50) {
-      digitalWrite(STATUS_LED, HIGH);
+    if (millis() % 500 < 250) {
+      digitalWrite(LED_RED, HIGH);
     } else {
-      digitalWrite(STATUS_LED, LOW);
+      digitalWrite(LED_RED, LOW);
     }
   }
   

@@ -1,0 +1,22 @@
+{
+    "_comment": "HMI Configuration - Controls which HMI files are loaded and displayed in the dropdown",
+    "_usage": "Set 'enabled': false to hide an HMI from the dropdown without deleting the file",
+    "hmis": [
+        {
+            "file": "basicHMI.js",
+            "enabled": true,
+            "description": "Basic HMI interface with digital I/O control and analog monitoring"
+        },
+        {
+            "file": "processHMI.js",
+            "enabled": true,
+            "description": "Industrial process visualization with alarms and valve controls"
+        },
+        {
+            "file": "QMTestHMI.js",
+            "enabled": true,
+            "adminOnly": true,
+            "description": "Complete PLC testing HMI with automated output toggling and input monitoring"
+        }
+    ]
+}

@@ -1,0 +1,44 @@
+{
+    "_comment": "Template for adding new HMI files to the configuration",
+    "_instructions": [
+        "1. Copy this template to hmi-config.json",
+        "2. Add your new HMI files to the 'hmis' array",
+        "3. Set 'enabled': true to show in dropdown, false to hide",
+        "4. Provide a descriptive description for each HMI",
+        "5. Ensure the .js files exist in the hmi/ folder"
+    ],
+    "hmis": [
+        {
+            "file": "basicHMI.js",
+            "enabled": true,
+            "description": "Basic HMI interface with digital I/O control and analog monitoring"
+        },
+        {
+            "file": "processHMI.js",
+            "enabled": true,
+            "description": "Industrial process visualization with alarms and valve controls"
+        },
+        {
+            "file": "dashboardHMI.js",
+            "enabled": true,
+            "description": "Clean dashboard interface for monitoring and control"
+        },
+        {
+            "file": "simpleHMI.js",
+            "enabled": true,
+            "description": "Simple test HMI for debugging and testing purposes"
+        },
+        {
+            "_example_comment": "Example of a disabled HMI",
+            "file": "experimentalHMI.js", 
+            "enabled": false,
+            "description": "Experimental HMI - disabled for production use"
+        },
+        {
+            "_example_comment": "Example of adding a new custom HMI",
+            "file": "customPlantHMI.js",
+            "enabled": true,
+            "description": "Custom HMI designed for specific plant operations"
+        }
+    ]
+}

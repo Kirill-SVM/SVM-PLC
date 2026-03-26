@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLC Control Interface - ESP32</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .status-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+            padding: 10px;
+            background-color: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #e9ecef;
+        }
+
+        .connection-led {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 5px;
+            border: 2px solid #666;
+        }
+
+        .connection-led.connected {
+            background-color: #28a745;
+            border-color: #1e7e34;
+            box-shadow: 0 0 6px rgba(40, 167, 69, 0.6);
+        }
+
+        .connection-led.disconnected {
+            background-color: #dc3545;
+            border-color: #c82333;
+            box-shadow: 0 0 6px rgba(220, 53, 69, 0.6);
+        }
+
+        .btn {
+            padding: 8px 16px;
+            margin: 2px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s;
+        }
+
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0056b3;
+        }
+
+        .btn-danger {
+            background-color: #dc3545;
+            color: white;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background-color: #c82333;
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .section {
+            margin-bottom: 20px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background-color: #fafafa;
+        }
+
+        .command-input {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .command-input input {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        .response-display {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            min-height: 100px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            color: #333;
+        }
+
+        .response-display.empty {
+            color: #999;
+            font-style: italic;
+        }
+
+        h3 {
+            margin-top: 0;
+            color: #444;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PLC Control Interface</h1>
+        
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div id="connectionStatus">
+                <span class="connection-led disconnected" id="connectionLED"></span>
+                <span id="connectionText">Not connected</span>
+            </div>
+            
+            <div style="margin-left: auto; display: flex; gap: 5px;">
+                <button id="connectBtn" class="btn btn-primary">Connect</button>
+                <button id="disconnectBtn" class="btn btn-danger" disabled>Disconnect</button>
+            </div>
+        </div>
+
+        <!-- Send Command Section -->
+        <div class="section">
+            <h3>Send Command</h3>
+            <div class="command-input">
+                <input type="text" id="commandInput" placeholder="Enter command (e.g., *IDN?, LIST, etc.)" />
+                <button id="sendBtn" class="btn btn-primary" disabled>Send</button>
+            </div>
+            <h4>Response:</h4>
+            <div id="responseDisplay" class="response-display empty">No response yet...</div>
+        </div>
+    </div>
+
+    <script>
+        class PLCController {
+            constructor() {
+                this.isConnected = false;
+                this.initializeUI();
+                this.setupEventListeners();
+            }
+
+            initializeUI() {
+                this.connectBtn = document.getElementById('connectBtn');
+                this.disconnectBtn = document.getElementById('disconnectBtn');
+                this.sendBtn = document.getElementById('sendBtn');
+                this.commandInput = document.getElementById('commandInput');
+                this.responseDisplay = document.getElementById('responseDisplay');
+                this.connectionLED = document.getElementById('connectionLED');
+                this.connectionText = document.getElementById('connectionText');
+            }
+
+            setupEventListeners() {
+                this.connectBtn.addEventListener('click', () => this.connect());
+                this.disconnectBtn.addEventListener('click', () => this.disconnect());
+                this.sendBtn.addEventListener('click', () => this.sendCommand());
+                
+                // Allow Enter key to send command
+                this.commandInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter' && !this.sendBtn.disabled) {
+                        this.sendCommand();
+                    }
+                });
+            }
+
+            async connect() {
+                try {
+                    this.displayResponse('Connecting to PLC via ESP32...');
+                    
+                    const response = await fetch('/api/connect', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`Connection failed: ${response.status}`);
+                    }
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        this.isConnected = true;
+                        this.updateConnectionStatus(true);
+                        this.displayResponse('Connected to PLC successfully\n\nRequesting PLC information (*IDN?)...\n');
+                        
+                        // Automatically send *IDN? command
+                        await this.sendCommandToPlc('*IDN?');
+                    } else {
+                        throw new Error(result.message || 'Connection failed');
+                    }
+                } catch (error) {
+                    this.displayResponse(`Connection error: ${error.message}`);
+                    this.updateConnectionStatus(false);
+                }
+            }
+
+            async disconnect() {
+                try {
+                    const response = await fetch('/api/disconnect', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'}
+                    });
+                    
+                    this.isConnected = false;
+                    this.updateConnectionStatus(false);
+                    this.displayResponse('Disconnected from PLC');
+                } catch (error) {
+                    this.displayResponse(`Disconnect error: ${error.message}`);
+                    this.updateConnectionStatus(false);
+                }
+            }
+
+            async sendCommand() {
+                const command = this.commandInput.value.trim();
+                if (!command) return;
+                
+                await this.sendCommandToPlc(command);
+            }
+
+            async sendCommandToPlc(command) {
+                try {
+                    this.sendBtn.disabled = true;
+                    this.displayResponse(`Sending command: ${command}\n\nWaiting for response...`);
+                    
+                    const response = await fetch('/api/command', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ command: command })
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`Command failed: ${response.status}`);
+                    }
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        const responseText = result.response || '(no response)';
+                        this.displayResponse(`Command: ${command}\n\nResponse:\n${responseText}`);
+                    } else {
+                        throw new Error(result.message || 'Command failed');
+                    }
+                } catch (error) {
+                    this.displayResponse(`Command error: ${error.message}`);
+                } finally {
+                    this.sendBtn.disabled = !this.isConnected;
+                }
+            }
+
+            updateConnectionStatus(connected) {
+                if (connected) {
+                    this.connectionLED.className = 'connection-led connected';
+                    this.connectionText.textContent = 'Connected';
+                    this.connectBtn.disabled = true;
+                    this.disconnectBtn.disabled = false;
+                    this.sendBtn.disabled = false;
+                } else {
+                    this.connectionLED.className = 'connection-led disconnected';
+                    this.connectionText.textContent = 'Not connected';
+                    this.connectBtn.disabled = false;
+                    this.disconnectBtn.disabled = true;
+                    this.sendBtn.disabled = true;
+                }
+            }
+
+            displayResponse(message) {
+                this.responseDisplay.textContent = message;
+                this.responseDisplay.classList.remove('empty');
+            }
+        }
+
+        // Initialize the PLC controller when the page loads
+        let plcController;
+        document.addEventListener('DOMContentLoaded', () => {
+            plcController = new PLCController();
+        });
+    </script>
+</body>
+</html>
