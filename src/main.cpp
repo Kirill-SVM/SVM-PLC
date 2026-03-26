@@ -10,22 +10,22 @@ const char* ap_ssid = "PLC-Control-ESP32";
 const char* ap_password = "plc123456";
 
 // Optional: Station mode WiFi credentials
-const char* sta_ssid = "YourWiFiNetwork";
-const char* sta_password = "YourWiFiPassword";
+const char* sta_ssid = "-!-";
+const char* sta_password = "WLgejabSVMiBL&W!";
 
 // Hardware Configuration
 #define PLC_SERIAL_RX 16
 #define PLC_SERIAL_TX 17
-#define PLC_BAUD_RATE 9600
+#define PLC_BAUD_RATE 115200
 #define STATUS_LED 2
 
 // Communication settings
-#define COMMAND_TIMEOUT 5000
+#define COMMAND_TIMEOUT 100
 #define MAX_RESPONSE_LENGTH 1024
 #define HEARTBEAT_INTERVAL 30000
 
 WebServer server(80);
-HardwareSerial plcSerial(1);
+HardwareSerial plcSerial(0);
 
 // Global state
 bool plcConnected = false;
@@ -43,34 +43,34 @@ private:
   
 public:
   bool initializeSerial() {
-    plcSerial.begin(PLC_BAUD_RATE, SERIAL_8N1, PLC_SERIAL_RX, PLC_SERIAL_TX);
-    Serial.println("PLC UART initialized");
+    plcSerial.begin(PLC_BAUD_RATE); //, SERIAL_8N1, PLC_SERIAL_RX, PLC_SERIAL_TX);
+    // Serial.println("PLC UART initialized");
     return true;
   }
   
   bool connectToPLC() {
-    Serial.println("Attempting to connect to PLC...");
+    // Serial.println("Attempting to connect to PLC...");
     
     // Send INFO command to test connection
-    String response = sendCommand("INFO", 3000);
+    String response = sendCommand("*IDN?", 100);
     if (response.length() > 0 && !response.startsWith("ERROR")) {
       plcConnected = true;
       lastPlcCommunication = millis();
-      Serial.println("PLC connection established");
+      // Serial.println("PLC connection established");
       return true;
     }
     
-    Serial.println("PLC connection failed");
+    // Serial.println("PLC connection failed");
     return false;
   }
   
   void disconnectFromPLC() {
     plcConnected = false;
-    Serial.println("PLC disconnected");
+    // Serial.println("PLC disconnected");
   }
   
   String sendCommand(String command, int timeout = COMMAND_TIMEOUT) {
-    if (!plcConnected && command != "INFO") {
+    if (!plcConnected && command != "*IDN?") {
       return "ERROR: PLC not connected";
     }
     
@@ -85,7 +85,7 @@ public:
       plcSerial.print("\r\n");
     }
     
-    Serial.println("Sent to PLC: " + command);
+    // Serial.println("Sent to PLC: " + command);
     
     // Wait for response
     String response = "";
@@ -113,9 +113,9 @@ public:
     response.trim();
     if (response.length() > 0) {
       lastPlcCommunication = millis();
-      Serial.println("PLC response: " + response);
+      // Serial.println("PLC response: " + response);
     } else {
-      Serial.println("PLC timeout - no response");
+      // Serial.println("PLC timeout - no response");
       return "ERROR: Command timeout";
     }
     
@@ -126,7 +126,7 @@ public:
   void setPlcClock() {
     struct tm timeinfo;
     if (!getLocalTime(&timeinfo)) {
-      Serial.println("Failed to obtain time");
+      // Serial.println("Failed to obtain time");
       return;
     }
     
@@ -144,7 +144,7 @@ public:
             timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year - 100);
     sendCommand(dateCmd, 2000);
     
-    Serial.println("PLC clock set to current time");
+    // Serial.println("PLC clock set to current time");
   }
   
   bool isConnected() {
@@ -153,14 +153,14 @@ public:
   
   void heartbeat() {
     if (plcConnected && (millis() - lastHeartbeat > HEARTBEAT_INTERVAL)) {
-      String response = sendCommand("STATUS", 2000);
+      String response = sendCommand("*IDN?", 100);
       lastHeartbeat = millis();
       
       if (response.startsWith("ERROR") || response.length() == 0) {
         // Connection might be lost
         if (millis() - lastPlcCommunication > 60000) {
           plcConnected = false;
-          Serial.println("PLC connection lost - heartbeat failed");
+          // Serial.println("PLC connection lost - heartbeat failed");
         }
       }
     }
@@ -189,12 +189,12 @@ window.location = '/plc_control_esp32.html';
 )rawliteral";
 
 void setup() {
-  Serial.begin(115200);
+  //Serial.begin(115200);
   pinMode(STATUS_LED, OUTPUT);
   
   // Initialize LittleFS
   if (!LittleFS.begin(true)) {
-    Serial.println("LittleFS initialization failed");
+    // Serial.println("LittleFS initialization failed");
     return;
   }
   
@@ -211,9 +211,9 @@ void setup() {
   setupWebServer();
   
   server.begin();
-  Serial.println("ESP32 PLC Control Server started");
-  Serial.println("Access Point: " + String(ap_ssid));
-  Serial.println("IP Address: " + WiFi.localIP().toString());
+  // Serial.println("ESP32 PLC Control Server started");
+  // Serial.println("Access Point: " + String(ap_ssid));
+  // Serial.println("IP Address: " + WiFi.localIP().toString());
 }
 
 void setupWiFi() {
@@ -222,27 +222,27 @@ void setupWiFi() {
   
   if (strlen(sta_ssid) > 0) {
     WiFi.begin(sta_ssid, sta_password);
-    Serial.println("Connecting to WiFi...");
+    // Serial.println("Connecting to WiFi...");
     
     int attempts = 0;
     while (WiFi.status() != WL_CONNECTED && attempts < 20) {
       delay(500);
-      Serial.print(".");
+      // Serial.print(".");
       attempts++;
     }
     
     if (WiFi.status() == WL_CONNECTED) {
-      Serial.println("\nWiFi connected!");
-      Serial.println("IP address: " + WiFi.localIP().toString());
+      // Serial.println("\nWiFi connected!");
+      // Serial.println("IP address: " + WiFi.localIP().toString());
     } else {
-      Serial.println("\nWiFi connection failed, using AP mode only");
+      // Serial.println("\nWiFi connection failed, using AP mode only");
     }
   }
   
   // Create Access Point
   WiFi.softAP(ap_ssid, ap_password);
-  Serial.println("Access Point created: " + String(ap_ssid));
-  Serial.println("AP IP address: " + WiFi.softAPIP().toString());
+  // Serial.println("Access Point created: " + String(ap_ssid));
+  // Serial.println("AP IP address: " + WiFi.softAPIP().toString());
 }
 
 void setupWebServer() {
@@ -301,7 +301,7 @@ void setupAPIEndpoints() {
     
     if (success) {
       response["message"] = "Connected to PLC successfully";
-      String plcInfo = plc.sendCommand("INFO", 3000);
+      String plcInfo = plc.sendCommand("*IDN?", 3000);
       if (plcInfo.length() > 0 && !plcInfo.startsWith("ERROR")) {
         response["plc_info"] = plcInfo;
       }
@@ -422,7 +422,7 @@ void setupAPIEndpoints() {
     JsonObject plcInfo = response.createNestedObject("plc_info");
     plcInfo["connected"] = plc.isConnected();
     if (plc.isConnected()) {
-      String info = plc.sendCommand("INFO", 2000);
+      String info = plc.sendCommand("*IDN?", 2000);
       if (!info.startsWith("ERROR")) {
         plcInfo["info"] = info;
       }
@@ -490,7 +490,7 @@ void handleFileUpload() {
       // Open file for writing
       File file = LittleFS.open("/channelList.txt", "w");
       if (!file) {
-        Serial.println("Failed to open file for upload");
+        // Serial.println("Failed to open file for upload");
         return;
       }
       file.close();
@@ -503,7 +503,7 @@ void handleFileUpload() {
       file.close();
     }
   } else if (upload.status == UPLOAD_FILE_END) {
-    Serial.printf("Upload End: %s, Size: %u\n", upload.filename.c_str(), upload.totalSize);
+    // Serial.printf("Upload End: %s, Size: %u\n", upload.filename.c_str(), upload.totalSize);
   }
 }
 
@@ -535,10 +535,10 @@ void loop() {
 
 // Utility functions
 void printSystemInfo() {
-  Serial.println("=== ESP32 PLC Controller System Info ===");
-  Serial.println("Free Heap: " + String(ESP.getFreeHeap()));
-  Serial.println("Uptime: " + String(millis() / 1000) + " seconds");
-  Serial.println("WiFi Status: " + String(WiFi.status()));
-  Serial.println("PLC Connected: " + String(plc.isConnected()));
-  Serial.println("=========================================");
+  // Serial.println("=== ESP32 PLC Controller System Info ===");
+  // Serial.println("Free Heap: " + String(ESP.getFreeHeap()));
+  // Serial.println("Uptime: " + String(millis() / 1000) + " seconds");
+  // Serial.println("WiFi Status: " + String(WiFi.status()));
+  // Serial.println("PLC Connected: " + String(plc.isConnected()));
+  // Serial.println("=========================================");
 }

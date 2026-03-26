@@ -623,10 +623,10 @@
 
             async requestPlcInfo() {
                 try {
-                    const infoResponse = await this.sendCommand('INFO');
+                    const infoResponse = await this.sendCommand('*IDN?');
                     this.displayPlcInfo(infoResponse);
                     
-                    const modulesResponse = await this.sendCommand('MODULES');
+                    const modulesResponse = await this.sendCommand('LIST');
                     this.parseModulesResponse(modulesResponse);
                 } catch (error) {
                     this.log(`Error requesting PLC info: ${error.message}`);
