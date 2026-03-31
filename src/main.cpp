@@ -11,16 +11,16 @@ const char* ap_ssid = "PLC-Control";
 const char* ap_password = "plc123456";
 
 // Optional: Station mode WiFi credentials
-const char* sta_ssid = "SVM Guests";
-const char* sta_password = "hkaGmsiWLAN";
+const char* sta_ssid = "";
+const char* sta_password = "";
 
 // Hardware Configuration
-#define PLC_SERIAL_RX 16
-#define PLC_SERIAL_TX 17
+// #define PLC_SERIAL_RX 16
+// #define PLC_SERIAL_TX 17
 #define PLC_BAUD_RATE 115200
-#define LED_RED 4  // red LED on esp32-2432s028
-#define LED_GREEN 16   // green LED on esp32-2432s028
-#define LED_BLUE 17    // blue LED on esp32-2432s028
+#define LED_RED   21 //4  // red LED on esp32-2432s028
+#define LED_GREEN 21 // 16   // green LED on esp32-2432s028
+#define LED_BLUE  21 //17    // blue LED on esp32-2432s028
 
 // Communication settings
 #define COMMAND_TIMEOUT 100
@@ -237,6 +237,7 @@ void setup() {
   setupWebServer();
   
   server.begin();
+  delay(3000);
   // Serial.println("ESP32 PLC Control Server started");
   // Serial.println("Access Point: " + String(ap_ssid));
   // Serial.println("IP Address: " + WiFi.localIP().toString());
