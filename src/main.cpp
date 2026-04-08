@@ -1,3 +1,7 @@
+// pio run --target upload  --environment esp32s3_seed  # USB
+// pio run --target uploadfs  --environment esp32s3_seed  # USB
+
+
 #include <WiFi.h>
 #include <WebServer.h>
 #include "FS.h"
@@ -5,14 +9,18 @@
 #include <ArduinoJson.h>
 #include <time.h>
 #include <ArduinoOTA.h>
+#include <Preferences.h>
 
-// WiFi Configuration
-const char* ap_ssid = "PLC-Control";
-const char* ap_password = "plc123456";
+// WiFi Configuration - Runtime variables
+String ap_ssid = "PLC-Control";
+String ap_password = "plc123456";
+String sta_ssid = "";
+String sta_password = "";
+bool wifi_ap_enabled = true;
+bool wifi_sta_enabled = false;
 
-// Optional: Station mode WiFi credentials
-const char* sta_ssid = "";
-const char* sta_password = "";
+// Preferences object for persistent storage
+Preferences preferences;
 
 // Hardware Configuration
 // #define PLC_SERIAL_RX 16
@@ -36,6 +44,10 @@ unsigned long lastPlcCommunication = 0;
 String lastPlcResponse = "";
 bool ledState = false;
 unsigned long lastHeartbeat = 0;
+unsigned long lastWiFiCheck = 0;
+unsigned long lastWiFiReconnect = 0;
+#define WIFI_CHECK_INTERVAL 10000      // Check WiFi every 10 seconds
+#define WIFI_RECONNECT_INTERVAL 30000   // Wait 30 seconds between reconnect attempts
 
 // PLC Communication Class
 class PLCController {
@@ -207,7 +219,14 @@ window.location = '/plc_control_esp32.html';
 )rawliteral";
 
 void setup() {
-  //Serial.begin(115200);
+  // Initialize USB CDC Serial for ESP32-S3
+  Serial.begin(115200);
+  delay(1000); // Wait for USB CDC to initialize
+  
+  Serial.println("\n\n======================");
+  Serial.println("ESP32-S3 PLC Control");
+  Serial.println("======================");
+  
   pinMode(LED_RED, OUTPUT);
   pinMode(LED_GREEN, OUTPUT);
   pinMode(LED_BLUE, OUTPUT);
@@ -215,13 +234,17 @@ void setup() {
   digitalWrite(LED_GREEN, HIGH);
   digitalWrite(LED_BLUE, HIGH);
   
+  Serial.println("Initializing LittleFS...");
+  
   // Initialize LittleFS
   if (!LittleFS.begin(true)) {
-    // Serial.println("LittleFS initialization failed");
+    Serial.println("ERROR: LittleFS initialization failed");
     return;
   }
+  Serial.println("LittleFS initialized successfully");
   
   // Initialize PLC communication
+  Serial.println("Initializing PLC serial...");
   plc.initializeSerial();
   
   // Setup WiFi
@@ -234,42 +257,272 @@ void setup() {
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   
   // Setup web server routes
+  Serial.println("Setting up web server...");
   setupWebServer();
   
   server.begin();
   delay(3000);
-  // Serial.println("ESP32 PLC Control Server started");
-  // Serial.println("Access Point: " + String(ap_ssid));
-  // Serial.println("IP Address: " + WiFi.localIP().toString());
+  
+  Serial.println("\n======================");
+  Serial.println("SERVER STARTED!");
+  Serial.println("======================");
+  if (wifi_ap_enabled) {
+    Serial.println("Access Point: " + ap_ssid);
+    Serial.println("AP IP: " + WiFi.softAPIP().toString());
+  }
+  if (wifi_sta_enabled && WiFi.status() == WL_CONNECTED) {
+    Serial.println("Station IP: " + WiFi.localIP().toString());
+  }
+  Serial.println("======================\n");
 }
 
 void setupWiFi() {
-  // Try to connect to existing WiFi first
-  WiFi.mode(WIFI_AP_STA);
+  // Load WiFi settings from preferences
+  preferences.begin("wifi", false);
+  ap_ssid = preferences.getString("ap_ssid", "PLC-Control");
+  ap_password = preferences.getString("ap_pass", "plc123456");
+  sta_ssid = preferences.getString("sta_ssid", "");
+  sta_password = preferences.getString("sta_pass", "");
+  wifi_ap_enabled = preferences.getBool("ap_enabled", true);
+  wifi_sta_enabled = preferences.getBool("sta_enabled", false);
+  preferences.end();
   
-  if (strlen(sta_ssid) > 0) {
-    WiFi.begin(sta_ssid, sta_password);
-    // Serial.println("Connecting to WiFi...");
-    
-    int attempts = 0;
-    while (WiFi.status() != WL_CONNECTED && attempts < 20) {
-      delay(500);
-      // Serial.print(".");
-      attempts++;
-    }
-    
-    if (WiFi.status() == WL_CONNECTED) {
-      // Serial.println("\nWiFi connected!");
-      // Serial.println("IP address: " + WiFi.localIP().toString());
-    } else {
-      // Serial.println("\nWiFi connection failed, using AP mode only");
+  Serial.println("\n=== WiFi Configuration ===");
+  Serial.println("AP Enabled: " + String(wifi_ap_enabled));
+  Serial.println("AP SSID: " + ap_ssid);
+  Serial.println("STA Enabled: " + String(wifi_sta_enabled));
+  Serial.println("STA SSID: " + sta_ssid);
+  
+  // VALIDATE STA CONFIGURATION - Disable if invalid
+  if (wifi_sta_enabled) {
+    if (sta_ssid.length() == 0 || sta_ssid == "-!-" || sta_ssid.indexOf('\0') >= 0) {
+      Serial.println("WARNING: Invalid STA SSID detected! Disabling STA mode.");
+      wifi_sta_enabled = false;
+      sta_ssid = "";
+      sta_password = "";
+      // Save corrected settings
+      preferences.begin("wifi", false);
+      preferences.putBool("sta_enabled", false);
+      preferences.putString("sta_ssid", "");
+      preferences.putString("sta_pass", "");
+      preferences.end();
     }
   }
   
-  // Create Access Point
-  WiFi.softAP(ap_ssid, ap_password);
-  // Serial.println("Access Point created: " + String(ap_ssid));
-  // Serial.println("AP IP address: " + WiFi.softAPIP().toString());
+  // FAILSAFE: If both modes are disabled, force AP mode ON
+  if (!wifi_ap_enabled && !wifi_sta_enabled) {
+    Serial.println("WARNING: Both modes disabled! Forcing AP mode ON");
+    wifi_ap_enabled = true;
+  }
+  
+  // Disable WiFi persistence to avoid flash wear
+  WiFi.persistent(false);
+  
+  // Configure WiFi mode based on settings
+  if (wifi_ap_enabled && wifi_sta_enabled) {
+    Serial.println("Mode: AP+STA");
+    WiFi.mode(WIFI_AP_STA);
+  } else if (wifi_ap_enabled) {
+    Serial.println("Mode: AP only");
+    WiFi.mode(WIFI_AP);
+  } else if (wifi_sta_enabled) {
+    Serial.println("Mode: STA only");
+    WiFi.mode(WIFI_STA);
+  }
+  
+  // Start Access Point FIRST for immediate availability
+  if (wifi_ap_enabled) {
+    Serial.println("\n=== Starting Access Point ===");
+    Serial.println("SSID: " + ap_ssid);
+    Serial.println("Password: " + ap_password);
+    
+    // Use channel 1 by default for better compatibility
+    // Max connections: 4, Hidden: false
+    bool apStarted = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str(), 1, 0, 4);
+    
+    if (apStarted) {
+      Serial.println("✓ Access Point started successfully!");
+      Serial.println("AP IP address: " + WiFi.softAPIP().toString());
+    } else {
+      Serial.println("✗ FAILED to start Access Point!");
+      // Try again without parameters
+      delay(500);
+      WiFi.softAP(ap_ssid.c_str(), ap_password.c_str());
+      Serial.println("Retry AP IP: " + WiFi.softAPIP().toString());
+    }
+    delay(500); // Give AP time to stabilize
+  }
+  
+  // Try to connect to WiFi network (non-blocking approach)
+  if (wifi_sta_enabled && sta_ssid.length() > 0) {
+    Serial.println("\n=== WiFi Station Mode ===");
+    Serial.println("Connecting to SSID: " + sta_ssid);
+    Serial.println("Password length: " + String(sta_password.length()));
+    
+    // Configure station settings
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(sta_ssid.c_str(), sta_password.c_str());
+    
+    // Reduced blocking time - only wait 10 seconds max
+    int attempts = 0;
+    while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+      delay(500);
+      Serial.print(".");
+      attempts++;
+      
+      // Early exit if taking too long - connection will continue in background
+      if (attempts >= 10 && wifi_ap_enabled) {
+        Serial.println("\nSTA connection continuing in background...");
+        Serial.println("AP mode is available now");
+        break;
+      }
+    }
+    Serial.println();
+    
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.println("WiFi connected successfully!");
+      Serial.println("IP address: " + WiFi.localIP().toString());
+      Serial.println("Signal strength (RSSI): " + String(WiFi.RSSI()) + " dBm");
+      Serial.println("Channel: " + String(WiFi.channel()));
+      
+      // If AP is running, try to match its channel to STA for better stability
+      if (wifi_ap_enabled) {
+        Serial.println("Note: AP and STA running on channel " + String(WiFi.channel()));
+      }
+    } else {
+      Serial.println("WiFi connection in progress or failed");
+      Serial.print("Status code: ");
+      Serial.println(WiFi.status());
+      if (wifi_ap_enabled) {
+        Serial.println("AP mode available at " + WiFi.softAPIP().toString());
+      }
+    }
+  }
+  
+  Serial.println("\n=== WiFi Setup Complete ===");
+  if (wifi_ap_enabled) {
+    Serial.println("AP Mode: " + WiFi.softAPIP().toString());
+  }
+  if (wifi_sta_enabled && WiFi.status() == WL_CONNECTED) {
+    Serial.println("STA Mode: " + WiFi.localIP().toString());
+  }
+}
+
+// Reconnect to WiFi (can be called from API)
+bool reconnectWiFi() {
+  if (!wifi_sta_enabled || sta_ssid.length() == 0) {
+    Serial.println("STA mode not enabled or no SSID configured");
+    return false;
+  }
+  
+  Serial.println("\n=== Testing WiFi Connection ===");
+  Serial.println("SSID: " + sta_ssid);
+  Serial.print("Password length: ");
+  Serial.println(sta_password.length());
+  
+  // If already connected, just report success
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("Already connected!");
+    Serial.println("IP address: " + WiFi.localIP().toString());
+    Serial.println("Signal strength: " + String(WiFi.RSSI()) + " dBm");
+    return true;
+  }
+  
+  // Ensure we're in the correct mode
+  if (wifi_ap_enabled) {
+    Serial.println("Mode: AP+STA (preserving AP)");
+    WiFi.mode(WIFI_AP_STA);
+  } else {
+    Serial.println("Mode: STA only");
+    WiFi.mode(WIFI_STA);
+  }
+  
+  // Start connection attempt
+  Serial.println("Starting connection attempt...");
+  WiFi.begin(sta_ssid.c_str(), sta_password.c_str());
+  
+  // Wait for connection with detailed status updates
+  int attempts = 0;
+  int maxAttempts = 40; // 20 seconds total
+  
+  while (WiFi.status() != WL_CONNECTED && attempts < maxAttempts) {
+    delay(500);
+    
+    // Print status every 5 attempts (2.5 seconds)
+    if (attempts % 5 == 0) {
+      Serial.print("\nAttempt ");
+      Serial.print(attempts / 2);
+      Serial.print("s - Status: ");
+      Serial.print(WiFi.status());
+      Serial.print(" ");
+    } else {
+      Serial.print(".");
+    }
+    
+    attempts++;
+  }
+  Serial.println();
+  
+  // Check final status
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("✓ Connected successfully!");
+    Serial.println("IP address: " + WiFi.localIP().toString());
+    Serial.println("Signal strength: " + String(WiFi.RSSI()) + " dBm");
+    Serial.println("Gateway: " + WiFi.gatewayIP().toString());
+    Serial.println("DNS: " + WiFi.dnsIP().toString());
+    return true;
+  } else {
+    Serial.println("✗ Connection failed!");
+    Serial.print("Final status code: ");
+    Serial.println(WiFi.status());
+    
+    // Decode status code
+    switch(WiFi.status()) {
+      case WL_NO_SSID_AVAIL:
+        Serial.println("Reason: SSID not found - check network name");
+        break;
+      case WL_CONNECT_FAILED:
+        Serial.println("Reason: Connection failed - check password");
+        break;
+      case WL_DISCONNECTED:
+        Serial.println("Reason: Disconnected - network may be out of range");
+        break;
+      case 255:
+        Serial.println("Reason: Timeout - network unreachable or wrong credentials");
+        break;
+      default:
+        Serial.println("Reason: Unknown error");
+    }
+    
+    return false;
+  }
+}
+
+// Save WiFi configuration to preferences
+void saveWiFiConfig() {
+  preferences.begin("wifi", false);
+  preferences.putString("ap_ssid", ap_ssid);
+  preferences.putString("ap_pass", ap_password);
+  preferences.putString("sta_ssid", sta_ssid);
+  preferences.putString("sta_pass", sta_password);
+  preferences.putBool("ap_enabled", wifi_ap_enabled);
+  preferences.putBool("sta_enabled", wifi_sta_enabled);
+  preferences.end();
+}
+
+// Reset WiFi configuration to defaults
+void resetWiFiConfig() {
+  preferences.begin("wifi", false);
+  preferences.clear();
+  preferences.end();
+  
+  // Reset to defaults
+  ap_ssid = "PLC-Control";
+  ap_password = "plc123456";
+  sta_ssid = "";
+  sta_password = "";
+  wifi_ap_enabled = true;
+  wifi_sta_enabled = false;
 }
 
 void setupOTA() {
@@ -348,6 +601,10 @@ void setupWebServer() {
     }
   });
   
+  // Handle favicon.ico to prevent error spam
+  server.on("/favicon.ico", HTTP_GET, []() {
+    server.send(204); // 204 No Content - suppresses browser errors
+  });
   
   // API Endpoints
   setupAPIEndpoints();
@@ -355,6 +612,13 @@ void setupWebServer() {
   // Handle 404 - try to serve from LittleFS first
   server.onNotFound([]() {
     String path = server.uri();
+    
+    // List of optional paths that may not exist (plugins, actions, etc.)
+    // Don't log errors for these
+    bool isOptionalPath = path.startsWith("/actions/") || 
+                          path.startsWith("/plugins/") ||
+                          path.startsWith("/hmi/") ||
+                          path.endsWith(".map");
     
     // Try to serve file from LittleFS
     if (LittleFS.exists(path)) {
@@ -380,8 +644,19 @@ void setupWebServer() {
       }
     }
     
-    // File not found
-    server.send(404, "text/plain", "Not found: " + path);
+    // File not found - only log if not an optional path
+    if (!isOptionalPath) {
+      Serial.println("404 Not Found: " + path);
+    }
+    
+    // Send appropriate response
+    if (path.endsWith(".js") || path.endsWith(".json")) {
+      // Return empty object/array for missing plugins/actions
+      String emptyResponse = path.endsWith(".json") ? "{}" : "// File not found";
+      server.send(404, "application/javascript", emptyResponse);
+    } else {
+      server.send(404, "text/plain", "Not found: " + path);
+    }
   });
 }
 
@@ -526,6 +801,128 @@ void setupAPIEndpoints() {
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
   }, handleFileUpload);
+  
+  // Get WiFi configuration
+  server.on("/api/wifi/config", HTTP_GET, []() {
+    DynamicJsonDocument response(1024);
+    
+    response["success"] = true;
+    response["ap_enabled"] = wifi_ap_enabled;
+    response["sta_enabled"] = wifi_sta_enabled;
+    response["ap_ssid"] = ap_ssid;
+    response["sta_ssid"] = sta_ssid;
+    
+    // Don't send passwords for security, just indicate if they're set
+    response["ap_password_set"] = ap_password.length() > 0;
+    response["sta_password_set"] = sta_password.length() > 0;
+    
+    // Current status
+    response["wifi_mode"] = WiFi.getMode();
+    response["ap_ip"] = WiFi.softAPIP().toString();
+    response["sta_ip"] = WiFi.localIP().toString();
+    response["sta_connected"] = WiFi.status() == WL_CONNECTED;
+    
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+  
+  // Update WiFi configuration
+  server.on("/api/wifi/config", HTTP_POST, []() {
+    DynamicJsonDocument request(1024);
+    DynamicJsonDocument response(512);
+    
+    if (server.hasArg("plain")) {
+      DeserializationError error = deserializeJson(request, server.arg("plain"));
+      
+      if (error) {
+        response["success"] = false;
+        response["message"] = "Invalid JSON: " + String(error.c_str());
+      } else {
+        // Update AP mode settings
+        if (request.containsKey("ap_enabled")) {
+          wifi_ap_enabled = request["ap_enabled"];
+        }
+        if (request.containsKey("ap_password") && request["ap_password"].as<String>().length() >= 8) {
+          ap_password = request["ap_password"].as<String>();
+        }
+        
+        // Update Station mode settings
+        if (request.containsKey("sta_enabled")) {
+          wifi_sta_enabled = request["sta_enabled"];
+        }
+        if (request.containsKey("sta_ssid")) {
+          sta_ssid = request["sta_ssid"].as<String>();
+        }
+        if (request.containsKey("sta_password")) {
+          sta_password = request["sta_password"].as<String>();
+        }
+        
+        // Save configuration
+        saveWiFiConfig();
+        
+        response["success"] = true;
+        response["message"] = "WiFi configuration updated. Restart required to apply changes.";
+        response["restart_required"] = true;
+      }
+    } else {
+      response["success"] = false;
+      response["message"] = "Invalid request format - no body";
+    }
+    
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+  
+  // Reset WiFi configuration to defaults
+  server.on("/api/wifi/reset", HTTP_POST, []() {
+    resetWiFiConfig();
+    
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    response["message"] = "WiFi configuration reset to defaults. Restart required.";
+    response["restart_required"] = true;
+    
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+  
+  // Restart ESP32
+  server.on("/api/restart", HTTP_POST, []() {
+    DynamicJsonDocument response(256);
+    response["success"] = true;
+    response["message"] = "Restarting ESP32...";
+    
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+    
+    delay(1000);
+    ESP.restart();
+  });
+  
+  // Reconnect to WiFi
+  server.on("/api/wifi/reconnect", HTTP_POST, []() {
+    DynamicJsonDocument response(512);
+    
+    bool success = reconnectWiFi();
+    response["success"] = success;
+    
+    if (success) {
+      response["message"] = "WiFi reconnected successfully";
+      response["ip_address"] = WiFi.localIP().toString();
+      response["rssi"] = WiFi.RSSI();
+    } else {
+      response["message"] = "WiFi reconnection failed";
+      response["status_code"] = WiFi.status();
+    }
+    
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
 }
 
 void handleFileUpload() {
@@ -558,6 +955,21 @@ void handleFileUpload() {
 void loop() {
   server.handleClient();
   ArduinoOTA.handle();
+  
+  // WiFi auto-reconnect monitoring (non-blocking)
+  // Only attempt reconnect if STA is enabled AND has a valid SSID configured
+  if (wifi_sta_enabled && sta_ssid.length() > 0 && millis() - lastWiFiCheck > WIFI_CHECK_INTERVAL) {
+    lastWiFiCheck = millis();
+    
+    if (WiFi.status() != WL_CONNECTED) {
+      // WiFi disconnected - try to reconnect if enough time has passed
+      if (millis() - lastWiFiReconnect > WIFI_RECONNECT_INTERVAL) {
+        lastWiFiReconnect = millis();
+        Serial.println("WiFi disconnected. Attempting reconnect to: " + sta_ssid);
+        WiFi.reconnect();
+      }
+    }
+  }
   
   // PLC heartbeat and monitoring
   // plc.heartbeat();

@@ -1389,6 +1389,272 @@
             margin-top: 15px;
         }
 
+        /* WiFi Configuration styles */
+        .wifi-container {
+            padding: 20px;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        .wifi-header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .wifi-header h3 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+            font-size: 1.8em;
+        }
+
+        .wifi-header p {
+            color: #6c757d;
+            font-size: 0.95em;
+        }
+
+        .wifi-status-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+
+        .wifi-status-section h4 {
+            margin-bottom: 15px;
+            color: #495057;
+        }
+
+        .wifi-status-cards {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .status-card {
+            flex: 1;
+            min-width: 200px;
+            padding: 15px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .status-label {
+            font-size: 0.85em;
+            color: #6c757d;
+            margin-bottom: 5px;
+        }
+
+        .status-value {
+            font-size: 1.1em;
+            font-weight: bold;
+            color: #28a745;
+            margin-bottom: 5px;
+        }
+
+        .status-value.disconnected {
+            color: #dc3545;
+        }
+
+        .status-detail {
+            font-size: 0.85em;
+            color: #495057;
+        }
+
+        .wifi-config-section {
+            margin-bottom: 25px;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+
+        .wifi-config-section h4 {
+            margin-bottom: 15px;
+            color: #495057;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #007bff;
+        }
+
+        .wifi-toggle-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 6px;
+        }
+
+        .toggle-label {
+            font-weight: 600;
+            color: #495057;
+            font-size: 1.05em;
+        }
+
+        /* Toggle Switch styles */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 60px;
+            height: 32px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 32px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 24px;
+            width: 24px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: #007bff;
+        }
+
+        input:focus + .slider {
+            box-shadow: 0 0 1px #007bff;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(28px);
+        }
+
+        .wifi-settings-panel {
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 6px;
+            margin-top: 10px;
+        }
+
+        .wifi-settings-panel.disabled {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+
+        .setting-row {
+            margin-bottom: 20px;
+        }
+
+        .setting-row label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #495057;
+        }
+
+        .setting-note {
+            display: block;
+            margin-top: 5px;
+            font-size: 0.85em;
+            color: #6c757d;
+            font-style: italic;
+        }
+
+        .wifi-input, .wifi-input-readonly {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+            margin-bottom: 5px;
+        }
+
+        .wifi-input-readonly {
+            background-color: #e9ecef;
+            cursor: not-allowed;
+        }
+
+        .password-input-group {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 10px;
+        }
+
+        .password-input-group input {
+            flex: 1;
+        }
+
+        .btn-toggle-password {
+            padding: 8px 12px;
+            border: 1px solid #ced4da;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        .btn-toggle-password:hover {
+            background: #f8f9fa;
+        }
+
+        .wifi-actions {
+            display: flex;
+            gap: 15px;
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            justify-content: center;
+        }
+
+        .wifi-actions button {
+            padding: 12px 30px;
+            font-size: 1.05em;
+        }
+
+        .wifi-info {
+            margin-top: 30px;
+            padding: 20px;
+            background: #e7f3ff;
+            border-left: 4px solid #007bff;
+            border-radius: 6px;
+        }
+
+        .wifi-info h4 {
+            margin-bottom: 15px;
+            color: #0056b3;
+        }
+
+        .wifi-info ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        .wifi-info li {
+            margin-bottom: 8px;
+            color: #495057;
+            line-height: 1.6;
+        }
+
+        .wifi-info strong {
+            color: #0056b3;
+        }
+
         /* AI Action Generator styles */
         .ai-generator-container {
             padding: 20px;
@@ -2032,7 +2298,7 @@
             border-radius: 2px;
         }
 
-        /* Plugin System */
+        /* Plugin System - Removed, no longer used
         .plugin-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -2063,10 +2329,122 @@
         .plugin-container button {
             width: 100%;
         }
+        */
+
+        /* Toast Notification System */
+        #toastContainer {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 10000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-width: 400px;
+        }
+
+        .toast {
+            background: white;
+            border-left: 4px solid #2196F3;
+            border-radius: 4px;
+            padding: 15px 20px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            animation: slideIn 0.3s ease-out;
+            min-width: 300px;
+        }
+
+        .toast.success {
+            border-left-color: #4CAF50;
+        }
+
+        .toast.error {
+            border-left-color: #f44336;
+        }
+
+        .toast.warning {
+            border-left-color: #ff9800;
+        }
+
+        .toast.info {
+            border-left-color: #2196F3;
+        }
+
+        .toast-icon {
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .toast.success .toast-icon { color: #4CAF50; }
+        .toast.error .toast-icon { color: #f44336; }
+        .toast.warning .toast-icon { color: #ff9800; }
+        .toast.info .toast-icon { color: #2196F3; }
+
+        .toast-content {
+            flex: 1;
+        }
+
+        .toast-title {
+            font-weight: 600;
+            margin-bottom: 4px;
+            font-size: 14px;
+        }
+
+        .toast-message {
+            font-size: 13px;
+            color: #666;
+            white-space: pre-line;
+        }
+
+        .toast-close {
+            background: none;
+            border: none;
+            font-size: 18px;
+            cursor: pointer;
+            color: #999;
+            padding: 0;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+
+        .toast-close:hover {
+            color: #333;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        @keyframes slideOut {
+            from {
+                transform: translateX(0);
+                opacity: 1;
+            }
+            to {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+        }
+
+        .toast.removing {
+            animation: slideOut 0.3s ease-out forwards;
+        }
     </style>
 </head>
 
 <body>
+    <!-- Toast Notification Container -->
+    <div id="toastContainer"></div>
+    
     <div class="container">
         <div class="header">
             <div class="header-box">
@@ -2163,6 +2541,7 @@
                     <div class="sub-tab" onclick="showTab('channels')">Channel List</div>
                     <div class="sub-tab" onclick="showTab('terminal')">Terminal</div>
                     <div class="sub-tab" onclick="showTab('simulator')">Simulator</div>
+                    <div class="sub-tab" onclick="showTab('wifi')">WiFi Config</div>
                     <!-- <div class="sub-tab" onclick="showTab('ai-generator')">AI Action Generator</div> -->
                 </div>
                 <!-- Modules Tab -->
@@ -2172,13 +2551,8 @@
                 </div>
             </div>
 
-            <!-- Actions Tab -->
-                <div id="actions-tab" class="sub-tab-content">
-                <div id="pluginContainer" class="plugin-grid">
-                    <!-- Action UIs will be dynamically inserted here -->
-                </div>
-            </div>
-
+            <!-- Actions Tab - Removed, plugin system no longer used -->
+            
             <!-- Calibration Tab -->
                 <div id="calibration-tab" class="sub-tab-content">
                 <div class="calibration-controls">
@@ -2360,7 +2734,115 @@
                         </div>
                     </div>
                 </div>
-            </div> <!-- End Configuration View -->
+            </div> <!-- End Simulator Tab -->
+
+            <!-- WiFi Configuration Tab -->
+                <div id="wifi-tab" class="sub-tab-content">
+                <div class="wifi-container">
+                    <div class="wifi-header">
+                        <h3>📶 WiFi Configuration</h3>
+                        <p>Configure WiFi Access Point and Direct Connection settings. Changes require a restart to take effect.</p>
+                    </div>
+                    
+                    <!-- WiFi Status -->
+                    <div class="wifi-status-section">
+                        <h4>Current Status</h4>
+                        <div class="wifi-status-cards">
+                            <div class="status-card">
+                                <div class="status-label">Access Point</div>
+                                <div class="status-value" id="apStatusValue">Loading...</div>
+                                <div class="status-detail" id="apIPValue"></div>
+                            </div>
+                            <div class="status-card">
+                                <div class="status-label">Direct Connection</div>
+                                <div class="status-value" id="staStatusValue">Loading...</div>
+                                <div class="status-detail" id="staIPValue"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AP Mode Configuration -->
+                    <div class="wifi-config-section">
+                        <h4>Access Point Mode</h4>
+                        <div class="wifi-toggle-row">
+                            <label class="toggle-label">Enable AP Mode</label>
+                            <label class="switch">
+                                <input type="checkbox" id="apModeToggle" onchange="wifiConfig.toggleAPMode(this.checked)">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div id="apModeSettings" class="wifi-settings-panel">
+                            <div class="setting-row">
+                                <label>Network Name (SSID):</label>
+                                <input type="text" id="apSSIDInput" value="PLC-Control" readonly class="wifi-input-readonly">
+                                <span class="setting-note">Default: PLC-Control</span>
+                            </div>
+                            <div class="setting-row">
+                                <label>Password:</label>
+                                <div class="password-input-group">
+                                    <input type="password" id="apPasswordInput" placeholder="Min. 8 characters" class="wifi-input">
+                                    <button type="button" class="btn-toggle-password" onclick="wifiConfig.togglePasswordVisibility('apPasswordInput')">
+                                        👁️
+                                    </button>
+                                </div>
+                                <button class="btn-primary" onclick="wifiConfig.changeAPPassword()">Change Password</button>
+                            </div>
+                            <div class="setting-row">
+                                <button class="btn-secondary" onclick="wifiConfig.resetAPToDefault()">Reset to Default</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Direct Mode Configuration -->
+                    <div class="wifi-config-section">
+                        <h4>Direct Connection Mode</h4>
+                        <div class="wifi-toggle-row">
+                            <label class="toggle-label">Enable Direct Mode</label>
+                            <label class="switch">
+                                <input type="checkbox" id="directModeToggle" onchange="wifiConfig.toggleDirectMode(this.checked)">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div id="directModeSettings" class="wifi-settings-panel">
+                            <div class="setting-row">
+                                <label>WiFi Network (SSID):</label>
+                                <input type="text" id="staSSIDInput" placeholder="Enter network name" class="wifi-input">
+                            </div>
+                            <div class="setting-row">
+                                <label>Password:</label>
+                                <div class="password-input-group">
+                                    <input type="password" id="staPasswordInput" placeholder="Enter network password" class="wifi-input">
+                                    <button type="button" class="btn-toggle-password" onclick="wifiConfig.togglePasswordVisibility('staPasswordInput')">
+                                        👁️
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <button class="btn-primary" onclick="wifiConfig.saveDirectConnection()">Save Connection</button>
+                                <button class="btn-info" onclick="wifiConfig.testConnection()">Test Connection</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="wifi-actions">
+                        <button class="btn-success" onclick="wifiConfig.saveAllSettings()">💾 Save All Settings</button>
+                        <button class="btn-warning" onclick="wifiConfig.restartESP32()">🔄 Apply & Restart</button>
+                    </div>
+
+                    <!-- Information -->
+                    <div class="wifi-info">
+                        <h4>ℹ️ Information</h4>
+                        <ul>
+                            <li><strong>AP Mode:</strong> Creates a WiFi network that you can connect to directly</li>
+                            <li><strong>Direct Mode:</strong> Connects the ESP32 to your existing WiFi network</li>
+                            <li><strong>Both modes:</strong> Can be enabled simultaneously for maximum flexibility</li>
+                            <li><strong>Password requirements:</strong> Minimum 8 characters for security</li>
+                            <li><strong>Changes:</strong> Require a restart to take effect</li>
+                        </ul>
+                    </div>
+                </div>
+            </div> <!-- End WiFi Tab -->
 
             <!-- AI Action Generator Tab -->
             <div id="ai-generator-tab" class="sub-tab-content">
@@ -2695,7 +3177,352 @@ Be specific about:
             if (tabId === 'graph' && plcController) {
                 plcController.initializeGraph();
             }
+            
+            // Load WiFi configuration when switching to wifi tab
+            if (tabId === 'wifi') {
+                wifiConfig.loadConfig();
+            }
         }
+
+        // Toast Notification System
+        function showToast(message, type = 'info', title = '', duration = 5000) {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            
+            const icons = {
+                success: '✓',
+                error: '✕',
+                warning: '⚠',
+                info: 'ℹ'
+            };
+            
+            const titles = {
+                success: title || 'Success',
+                error: title || 'Error',
+                warning: title || 'Warning',
+                info: title || 'Info'
+            };
+            
+            toast.innerHTML = `
+                <div class="toast-icon">${icons[type]}</div>
+                <div class="toast-content">
+                    <div class="toast-title">${titles[type]}</div>
+                    <div class="toast-message">${message}</div>
+                </div>
+                <button class="toast-close" onclick="this.parentElement.remove()">×</button>
+            `;
+            
+            container.appendChild(toast);
+            
+            // Auto-remove after duration
+            setTimeout(() => {
+                toast.classList.add('removing');
+                setTimeout(() => toast.remove(), 300);
+            }, duration);
+        }
+
+        // WiFi Configuration Manager
+        const wifiConfig = {
+            currentConfig: null,
+            
+            async loadConfig() {
+                try {
+                    const response = await fetch('/api/wifi/config');
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        this.currentConfig = data;
+                        this.updateUI();
+                    }
+                } catch (error) {
+                    console.error('Error loading WiFi config:', error);
+                }
+            },
+            
+            updateUI() {
+                if (!this.currentConfig) return;
+                
+                // Update toggles
+                document.getElementById('apModeToggle').checked = this.currentConfig.ap_enabled;
+                document.getElementById('directModeToggle').checked = this.currentConfig.sta_enabled;
+                
+                // Update AP settings
+                document.getElementById('apSSIDInput').value = this.currentConfig.ap_ssid || 'PLC-Control';
+                
+                // Update Station settings
+                document.getElementById('staSSIDInput').value = this.currentConfig.sta_ssid || '';
+                
+                // Update status
+                if (this.currentConfig.ap_enabled) {
+                    document.getElementById('apStatusValue').textContent = 'Active';
+                    document.getElementById('apStatusValue').classList.remove('disconnected');
+                    document.getElementById('apIPValue').textContent = `IP: ${this.currentConfig.ap_ip}`;
+                } else {
+                    document.getElementById('apStatusValue').textContent = 'Disabled';
+                    document.getElementById('apStatusValue').classList.add('disconnected');
+                    document.getElementById('apIPValue').textContent = '';
+                }
+                
+                if (this.currentConfig.sta_connected) {
+                    document.getElementById('staStatusValue').textContent = 'Connected';
+                    document.getElementById('staStatusValue').classList.remove('disconnected');
+                    document.getElementById('staIPValue').textContent = `IP: ${this.currentConfig.sta_ip}`;
+                } else {
+                    document.getElementById('staStatusValue').textContent = this.currentConfig.sta_enabled ? 'Disconnected' : 'Disabled';
+                    document.getElementById('staStatusValue').classList.add('disconnected');
+                    document.getElementById('staIPValue').textContent = '';
+                }
+                
+                // Enable/disable settings panels
+                this.toggleSettingsPanel('apModeSettings', this.currentConfig.ap_enabled);
+                this.toggleSettingsPanel('directModeSettings', this.currentConfig.sta_enabled);
+            },
+            
+            toggleSettingsPanel(panelId, enabled) {
+                const panel = document.getElementById(panelId);
+                if (panel) {
+                    if (enabled) {
+                        panel.classList.remove('disabled');
+                    } else {
+                        panel.classList.add('disabled');
+                    }
+                }
+            },
+            
+            toggleAPMode(enabled) {
+                this.currentConfig.ap_enabled = enabled;
+                this.toggleSettingsPanel('apModeSettings', enabled);
+            },
+            
+            toggleDirectMode(enabled) {
+                this.currentConfig.sta_enabled = enabled;
+                this.toggleSettingsPanel('directModeSettings', enabled);
+            },
+            
+            togglePasswordVisibility(inputId) {
+                const input = document.getElementById(inputId);
+                if (input.type === 'password') {
+                    input.type = 'text';
+                } else {
+                    input.type = 'password';
+                }
+            },
+            
+            async changeAPPassword() {
+                const password = document.getElementById('apPasswordInput').value;
+                
+                if (password.length < 8) {
+                    showToast('Password must be at least 8 characters long.', 'warning');
+                    return;
+                }
+                
+                try {
+                    const response = await fetch('/api/wifi/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            ap_password: password
+                        })
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        showToast('Changes will take effect after restart.', 'success', 'AP Password Updated');
+                        // Keep password in field
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                } catch (error) {
+                    showToast(error.message, 'error', 'Error Changing Password');
+                }
+            },
+            
+            async resetAPToDefault() {
+                if (!confirm('Reset Access Point settings to default? This will reset the password to "plc123456".')) {
+                    return;
+                }
+                
+                try {
+                    const response = await fetch('/api/wifi/reset', {
+                        method: 'POST'
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        showToast('Please restart to apply changes.', 'success', 'WiFi Settings Reset');
+                        await this.loadConfig();
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                } catch (error) {
+                    showToast(error.message, 'error', 'Error Resetting WiFi');
+                }
+            },
+            
+            async saveDirectConnection() {
+                const ssid = document.getElementById('staSSIDInput').value;
+                const password = document.getElementById('staPasswordInput').value;
+                
+                if (!ssid) {
+                    showToast('Please enter a WiFi network name (SSID).', 'warning');
+                    return;
+                }
+                
+                try {
+                    const response = await fetch('/api/wifi/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            sta_ssid: ssid,
+                            sta_password: password
+                        })
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        showToast('Changes will take effect after restart.', 'success', 'Settings Saved');
+                        // Keep password in field for potential testing
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                } catch (error) {
+                    console.error('WiFi config save error:', error);
+                    let errorMsg = 'Cannot connect to ESP32. ';
+                    if (error.message === 'Failed to fetch') {
+                        errorMsg += 'The server may have rebooted or is unreachable. Try refreshing the page or check your connection.';
+                    } else {
+                        errorMsg += error.message;
+                    }
+                    showToast(errorMsg, 'error', 'Connection Error');
+                }
+            },
+            
+            async saveAllSettings() {
+                const apEnabled = document.getElementById('apModeToggle').checked;
+                const staEnabled = document.getElementById('directModeToggle').checked;
+                const staSSID = document.getElementById('staSSIDInput').value;
+                const staPassword = document.getElementById('staPasswordInput').value;
+                
+                try {
+                    const payload = {
+                        ap_enabled: apEnabled,
+                        sta_enabled: staEnabled
+                    };
+                    
+                    // Always include SSID and password if provided, regardless of toggle state
+                    if (staSSID) {
+                        payload.sta_ssid = staSSID;
+                        payload.sta_password = staPassword;
+                    }
+                    
+                    const response = await fetch('/api/wifi/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        showToast('Please restart to apply changes.', 'success', 'All Settings Saved');
+                        // Keep password in field for potential testing
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                } catch (error) {
+                    showToast(error.message, 'error', 'Error Saving Settings');
+                }
+            },
+            
+            async testConnection() {
+                const ssid = document.getElementById('staSSIDInput').value;
+                const password = document.getElementById('staPasswordInput').value;
+                
+                if (!ssid) {
+                    showToast('Please enter a WiFi network name (SSID) first.', 'warning');
+                    return;
+                }
+                
+                try {
+                    // First, save the connection settings with STA enabled
+                    const saveResponse = await fetch('/api/wifi/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            sta_ssid: ssid,
+                            sta_password: password,
+                            sta_enabled: true
+                        })
+                    });
+                    
+                    if (!saveResponse.ok) {
+                        throw new Error('Failed to save WiFi settings before testing');
+                    }
+                    
+                    const saveData = await saveResponse.json();
+                    if (!saveData.success) {
+                        showToast(saveData.message, 'error', 'Error Saving Settings');
+                        return;
+                    }
+                    
+                    // Now test the connection
+                    showToast('Please wait up to 20 seconds...', 'info', 'Testing WiFi Connection');
+                    
+                    const response = await fetch('/api/wifi/reconnect', {
+                        method: 'POST'
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        showToast('IP Address: ' + data.ip_address + '\nSignal Strength: ' + data.rssi + ' dBm', 'success', 'WiFi Connected!', 8000);
+                        await this.loadConfig(); // Refresh status
+                    } else {
+                        let errorMsg = 'WiFi connection failed!\\n\\n';
+                        errorMsg += 'Status code: ' + (data.status_code || 'unknown') + '\\n\\n';
+                        errorMsg += 'Common issues:\\n';
+                        errorMsg += '- Incorrect password\\n';
+                        errorMsg += '- SSID not found\\n';
+                        errorMsg += '- WiFi network out of range\\n';
+                        errorMsg += '- Router requires additional settings\\n\\n';
+                        errorMsg += 'Check the Serial Monitor for detailed debug output.';
+                        showToast(errorMsg, 'error', 'Connection Failed', 8000);
+                    }
+                } catch (error) {
+                    showToast(error.message, 'error', 'Error Testing Connection');
+                }
+            },
+            
+            async restartESP32() {
+                if (!confirm('Restart the ESP32 to apply WiFi changes? You may lose connection temporarily.')) {
+                    return;
+                }
+                
+                try {
+                    showToast('Please wait 10-15 seconds and reconnect if necessary.', 'info', 'ESP32 Restarting...', 8000);
+                    
+                    await fetch('/api/restart', {
+                        method: 'POST'
+                    });
+                    
+                    // Wait a moment before reloading
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 15000);
+                } catch (error) {
+                    // Expected to fail as ESP32 is restarting
+                    console.log('ESP32 restarting...');
+                }
+            }
+        };
 
         // AI Action Generator Functions
         async function generateActionPlugin() {
@@ -3238,10 +4065,6 @@ class ${className} extends Action {
                 this.graphCanvas = null;
                 this.graphContext = null;
 
-                // Plugin Management
-                this.pluginManager = new PluginManager(this);
-                this.actionsInitialized = false;
-                
                 // HMI Management
                 this.hmiManager = new HMIManager(this);
                 this.hmiInitialized = false;
@@ -3502,22 +4325,14 @@ class ${className} extends Action {
 
             async initializeActionsAndPlugins() {
                 try {
-                    this.log('Starting dynamic action and HMI loading...');
-                    
-                    // First load actions dynamically
-                    await this.initializeActions();
-                    
-                    // Then initialize the plugins after actions are loaded
-                    this.log('Initializing plugin UI...');
-                    this.pluginManager.initializePlugins();
+                    this.log('Starting HMI loading...');
                     
                     // Initialize HMI system
                     this.log('Initializing HMI system...');
                     await this.initializeHMI();
                     
-                    this.actionsInitialized = true;
                     this.hmiInitialized = true;
-                    this.log('Actions, plugins, and HMI initialization complete');
+                    this.log('HMI initialization complete');
                 } catch (error) {
                     this.log(`Error during initialization: ${error.message}`);
                     console.error('Initialization error:', error);
@@ -3543,49 +4358,6 @@ class ${className} extends Action {
                 } catch (error) {
                     this.log(`Error loading HMI: ${error.message}`);
                     console.error('HMI loading error:', error);
-                }
-            }
-
-            async initializeActions() {
-                try {
-                    this.log('Loading actions dynamically from actions folder...');
-                    console.log('initializeActions: Starting...');
-                    
-                    if (!window.actionLoader) {
-                        this.log('ERROR: actionLoader not found in window object!');
-                        console.error('actionLoader not found in window object!');
-                        return;
-                    }
-                    
-                    // Load all available action files
-                    console.log('initializeActions: Calling loadActionsFromFolder...');
-                    const actionClasses = await window.actionLoader.loadActionsFromFolder();
-                    console.log('initializeActions: Got action classes:', actionClasses);
-                    
-                    // Register each loaded action class with the plugin manager
-                    const loadedActionNames = [];
-                    for (const [className, ActionClass] of Object.entries(actionClasses)) {
-                        console.log(`initializeActions: Processing ${className}:`, ActionClass);
-                        if (ActionClass && typeof ActionClass === 'function') {
-                            console.log(`initializeActions: Registering ${className}`);
-                            this.pluginManager.register(ActionClass);
-                            loadedActionNames.push(className);
-                            this.log(`Registered action: ${className}`);
-                        } else {
-                            console.warn(`initializeActions: Invalid action class ${className}:`, ActionClass);
-                        }
-                    }
-                    
-                    if (loadedActionNames.length > 0) {
-                        this.log(`Successfully loaded ${loadedActionNames.length} actions: ${loadedActionNames.join(', ')}`);
-                    } else {
-                        this.log('No actions found in actions folder');
-                        console.warn('No actions were loaded! Action classes object:', actionClasses);
-                    }
-                    
-                } catch (error) {
-                    this.log(`Error loading actions: ${error.message}`);
-                    console.error('Action loading error:', error);
                 }
             }
 
@@ -3680,9 +4452,6 @@ class ${className} extends Action {
 
                     // Clear simulator running state when real hardware connects
                     this.saveSimulatorStateToLocalStorage(false);
-
-                    // Notify plugins of connection
-                    this.pluginManager.onConnect();
                     
                     // Notify HMI of connection
                     if (this.hmiManager) {
@@ -3744,9 +4513,6 @@ class ${className} extends Action {
                 } catch (e) {
                     // Ignore disconnect errors
                 }
-
-                // Notify plugins of disconnection
-                this.pluginManager.onDisconnect();
                 
                 // Notify HMI of disconnection
                 if (this.hmiManager) {
@@ -4552,9 +5318,6 @@ class ${className} extends Action {
                         }
                     }
                 }
-
-                // Notify plugins of data update
-                this.pluginManager.onDataUpdate(this.modules);
                 
                 // Notify HMI of data update
                 if (this.hmiManager) {
@@ -4677,7 +5440,7 @@ class ${className} extends Action {
             getLastActiveTab() {
                 const savedTab = localStorage.getItem('plcControllerActiveTab');
                 // Valid tab names
-                const validTabs = ['modules', 'actions', 'calibration', 'graph', 'channels', 'terminal', 'simulator'];
+                const validTabs = ['modules', 'calibration', 'graph', 'channels', 'terminal', 'simulator'];
                 return validTabs.includes(savedTab) ? savedTab : 'modules';
             }
 
@@ -4909,9 +5672,6 @@ class ${className} extends Action {
                     headerInfo.innerHTML = 'Not connected';
                 }
                 
-                // Notify plugins
-                this.pluginManager.onDisconnect();
-                
                 this.updateSimulatorStatus();
                 
                 // Auto-save configuration when simulator stops
@@ -5026,10 +5786,7 @@ class ${className} extends Action {
                 
                 this.updateSimulatorRuntime();
                 
-                // Notify plugins of data update
-                if (this.pluginManager) {
-                    this.pluginManager.onDataUpdate(this.modules);
-                }
+                // Notify HMI of data update
                 if (this.hmiManager) {
                     this.hmiManager.onDataUpdate(this.modules);
                 }
@@ -5156,9 +5913,6 @@ class ${className} extends Action {
                     headerInfo.innerHTML = 'Virtual PLC Simulator - Using simulated device';
                 }
                 
-                // Notify plugins
-                this.pluginManager.onConnect();
-                
                 // Create virtual modules structure
                 this.createVirtualModules();
                 
@@ -5275,9 +6029,6 @@ class ${className} extends Action {
                         });
                     }
                 });
-                
-                // Notify plugins of data update
-                this.pluginManager.onDataUpdate(this.modules);
                 
                 // Notify HMI of data update
                 if (this.hmiManager) {
@@ -7298,194 +8049,9 @@ class ${className} extends Action {
 
 
     </script>
-
-    <!-- Action System Scripts -->
-    <script src="js/pluginManager.js"></script>
     
     <!-- HMI System Scripts -->
     <script src="js/hmiManager.js"></script>
-    <script>
-        // Dynamic Action Loading System
-        class ActionLoader {
-            constructor() {
-                this.loadedActions = [];
-                this.actionClasses = {};
-            }
-
-            async loadActionsFromFolder() {
-                try {
-                    console.log('ActionLoader: Starting to load actions from folder...');
-                    
-                    // Get list of action files from the actions folder
-                    const actionFiles = await this.getActionFiles();
-                    console.log('ActionLoader: Found action files:', actionFiles);
-
-                    if (actionFiles.length === 0) {
-                        console.warn('ActionLoader: No action files found!');
-                        return {};
-                    }
-
-                    // Load each action file
-                    for (const file of actionFiles) {
-                        console.log(`ActionLoader: Loading file ${file}...`);
-                        await this.loadActionFile(file);
-                    }
-
-                    console.log('ActionLoader: All files loaded. Action classes:', Object.keys(this.actionClasses));
-                    return this.actionClasses;
-                } catch (error) {
-                    console.error('ActionLoader: Error loading actions:', error);
-                    return {};
-                }
-            }
-
-            async getActionFiles() {
-                try {
-                    // First try to load from the actions manifest file
-                    const response = await fetch('actions/actions.json');
-                    if (response.ok) {
-                        const actionFiles = await response.json();
-                        console.log('Loaded actions from manifest:', actionFiles);
-                        
-                        // Verify each file actually exists
-                        const existingActions = [];
-                        for (const actionFile of actionFiles) {
-                            try {
-                                const fileResponse = await fetch(`actions/${actionFile}`, {
-                                    method: 'HEAD',
-                                    cache: 'no-cache'
-                                });
-                                if (fileResponse.ok) {
-                                    existingActions.push(actionFile);
-                                } else {
-                                    console.warn(`Action file listed in manifest but not found: ${actionFile}`);
-                                }
-                            } catch (error) {
-                                console.warn(`Action file listed in manifest but not accessible: ${actionFile}`);
-                            }
-                        }
-                        return existingActions;
-                    }
-                } catch (error) {
-                    console.log('Actions manifest not found, falling back to discovery mode');
-                }
-
-                // Fallback: try to discover action files by testing common names
-                const knownActions = [
-                    'blinkLed.js',
-                    'beep.js', 
-                    'pulseOutput.js'
-                ];
-                
-                const existingActions = [];
-                for (const actionFile of knownActions) {
-                    try {
-                        const response = await fetch(`actions/${actionFile}`, {
-                            method: 'HEAD',
-                            cache: 'no-cache'
-                        });
-                        if (response.ok) {
-                            existingActions.push(actionFile);
-                        }
-                    } catch (error) {
-                        console.log(`Action file ${actionFile} not found`);
-                    }
-                }
-
-                return existingActions;
-            }
-
-            async loadActionFile(filename) {
-                return new Promise((resolve, reject) => {
-                    const script = document.createElement('script');
-                    script.src = `actions/${filename}`;
-                    script.onload = () => {
-                        console.log(`Loaded action script: ${filename}`);
-                        this.loadedActions.push(filename);
-                        
-                        // Extract class name from filename
-                        const className = this.getClassNameFromFile(filename);
-                        console.log(`Looking for class: ${className}`);
-                        
-                        // Wait a moment for the script to fully execute and expose the class
-                        setTimeout(() => {
-                            if (window[className]) {
-                                this.actionClasses[className] = window[className];
-                                console.log(`Found and registered class: ${className}`);
-                            } else {
-                                console.warn(`Class ${className} not found in global scope after loading ${filename}`);
-                                console.log(`Available window properties with 'Plugin': ${Object.keys(window).filter(k => k.includes('Plugin')).join(', ')}`);
-                                
-                                // Try some alternative class names
-                                const baseName = filename.replace('.js', '');
-                                const alternatives = [
-                                    className.replace('Plugin', ''),
-                                    baseName.charAt(0).toUpperCase() + baseName.slice(1),
-                                    baseName.charAt(0).toUpperCase() + baseName.slice(1) + 'Plugin'
-                                ];
-                                
-                                for (const altName of alternatives) {
-                                    if (window[altName]) {
-                                        console.log(`Found alternative class name: ${altName}`);
-                                        this.actionClasses[altName] = window[altName];
-                                        break;
-                                    }
-                                }
-                            }
-                            resolve();
-                        }, 50);
-                    };
-                    script.onerror = (error) => {
-                        console.error(`Failed to load action: ${filename}`, error);
-                        reject(new Error(`Failed to load ${filename}: ${error.message}`));
-                    };
-                    document.head.appendChild(script);
-                });
-            }
-
-            getClassNameFromFile(filename) {
-                // Convert filename to class name based on our known patterns
-                const baseName = filename.replace('.js', '');
-                
-                // Map known files to their exact class names
-                const knownMappings = {
-                    'blinkLed': 'BlinkLedPlugin',
-                    'beep': 'BeepPlugin',
-                    'pulseOutput': 'PulseOutputPlugin'
-                };
-                
-                if (knownMappings[baseName]) {
-                    return knownMappings[baseName];
-                }
-                
-                // For unknown files, try to construct the class name
-                let className;
-                if (baseName.includes('_') || baseName.includes('-')) {
-                    // Handle snake_case or kebab-case
-                    className = baseName.split(/[_-]/)
-                        .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-                        .join('') + 'Plugin';
-                } else {
-                    // Handle camelCase - convert to PascalCase and add Plugin suffix
-                    className = baseName.charAt(0).toUpperCase() + baseName.slice(1) + 'Plugin';
-                }
-                
-                return className;
-            }
-
-            getLoadedActions() {
-                return this.loadedActions;
-            }
-
-            getActionClasses() {
-                return this.actionClasses;
-            }
-        }
-
-        // Global action loader instance
-        window.actionLoader = new ActionLoader();
-        console.log('ActionLoader created and attached to window:', window.actionLoader);
-    </script>
 
 </body>
 
