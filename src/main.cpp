@@ -504,19 +504,20 @@ void saveWiFiConfig() {
   Serial.println("WiFi config saved to preferences");
 }
 
-// Reset WiFi configuration to defaults
+// Reset WiFi configuration to defaults (preserves STA settings)
 void resetWiFiConfig() {
-  preferences.begin("wifi", false);
-  preferences.clear();
-  preferences.end();
-  
-  // Reset to defaults
+  // Only reset AP settings, keep STA settings
   ap_ssid = "PLC-Control";
   ap_password = "plc123456";
-  sta_ssid = "";
-  sta_password = "";
   wifi_ap_enabled = true;
-  wifi_sta_enabled = false;
+  
+  // Save only the AP settings, preserving STA settings
+  preferences.begin("wifi", false);
+  preferences.putString("ap_ssid", ap_ssid);
+  preferences.putString("ap_pass", ap_password);
+  preferences.putBool("ap_enabled", wifi_ap_enabled);
+  // Don't touch STA settings
+  preferences.end();
 }
 
 void setupOTA() {
@@ -922,7 +923,7 @@ void setupAPIEndpoints() {
     
     DynamicJsonDocument response(512);
     response["success"] = true;
-    response["message"] = "WiFi configuration reset to defaults. Restart required.";
+    response["message"] = "Access Point configuration reset to defaults. Station settings preserved. Restart required.";
     response["restart_required"] = true;
     
     String responseStr;
@@ -952,6 +953,13 @@ void setupAPIEndpoints() {
     response["success"] = success;
     
     if (success) {
+      // Wait up to 5 seconds for IP address to be assigned
+      int ipWaitCount = 0;
+      while (WiFi.localIP().toString() == "0.0.0.0" && ipWaitCount < 50) {
+        delay(100);
+        ipWaitCount++;
+      }
+      
       response["message"] = "WiFi reconnected successfully";
       response["ip_address"] = WiFi.localIP().toString();
       response["rssi"] = WiFi.RSSI();

@@ -3340,7 +3340,7 @@ Be specific about:
             },
             
             async resetAPToDefault() {
-                if (!confirm('Reset Access Point settings to default? This will reset the password to "plc123456".')) {
+                if (!confirm('Reset Access Point settings to default? This will reset the AP password to "plc123456". Station settings will be preserved.')) {
                     return;
                 }
                 
@@ -3372,13 +3372,19 @@ Be specific about:
                 }
                 
                 try {
+                    const payload = {
+                        sta_ssid: ssid
+                    };
+                    
+                    // Only include password if it's not empty
+                    if (password.trim() !== '') {
+                        payload.sta_password = password;
+                    }
+                    
                     const response = await fetch('/api/wifi/config', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            sta_ssid: ssid,
-                            sta_password: password
-                        })
+                        body: JSON.stringify(payload)
                     });
                     
                     if (!response.ok) {
@@ -3417,9 +3423,13 @@ Be specific about:
                         sta_enabled: staEnabled
                     };
                     
-                    // Always include SSID and password fields, even if empty
+                    // Always include SSID
                     payload.sta_ssid = staSSID;
-                    payload.sta_password = staPassword;
+                    
+                    // Only include password if it's not empty (to preserve existing password)
+                    if (staPassword.trim() !== '') {
+                        payload.sta_password = staPassword;
+                    }
                     
                     const response = await fetch('/api/wifi/config', {
                         method: 'POST',
