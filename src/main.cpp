@@ -287,12 +287,16 @@ void setupWiFi() {
   wifi_sta_enabled = preferences.getBool("sta_enabled", false);
   preferences.end();
   
-  Serial.println("\n=== WiFi Configuration ===");
+  Serial.println("\n=== WiFi Configuration Loaded ===");
   Serial.println("AP Enabled: " + String(wifi_ap_enabled));
-  Serial.println("AP SSID: " + ap_ssid);
+  Serial.print("AP SSID: '");
+  Serial.print(ap_ssid);
+  Serial.println("'");
   Serial.println("AP Password length: " + String(ap_password.length()));
   Serial.println("STA Enabled: " + String(wifi_sta_enabled));
-  Serial.println("STA SSID: " + sta_ssid);
+  Serial.print("STA SSID: '");
+  Serial.print(sta_ssid);
+  Serial.println("'");
   Serial.println("STA Password length: " + String(sta_password.length()));
   if (sta_password.length() > 0) {
     Serial.println("STA Password starts with: " + sta_password.substring(0, 1) + "...");
@@ -341,22 +345,27 @@ void setupWiFi() {
   // Start Access Point FIRST for immediate availability
   if (wifi_ap_enabled) {
     Serial.println("\n=== Starting Access Point ===");
-    Serial.println("SSID: " + ap_ssid);
-    Serial.println("Password: " + ap_password);
+    Serial.print("ap_ssid: '");
+    Serial.print(ap_ssid);
+    Serial.println("'");
+    Serial.print("ap_password.length(): ");
+    Serial.println(ap_password.length());
     
     // Use channel 1 by default for better compatibility
     // Max connections: 4, Hidden: false
-    // Try without password first for testing
-    bool apStarted = WiFi.softAP(ap_ssid.c_str(), "", 1, 0, 4);
+    bool apStarted = false;
     
-    Serial.print("softAP result (no password): ");
-    Serial.println(apStarted ? "true" : "false");
-    
-    if (!apStarted && ap_password.length() >= 8) {
-      // If no-password AP failed, try with password
-      Serial.println("Retrying with password...");
+    if (ap_password.length() >= 8) {
+      // Start with password
+      Serial.println("Starting AP with password...");
       apStarted = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str(), 1, 0, 4);
       Serial.print("softAP result (with password): ");
+      Serial.println(apStarted ? "true" : "false");
+    } else {
+      // Start open network (no password)
+      Serial.println("Starting AP open (no password)...");
+      apStarted = WiFi.softAP(ap_ssid.c_str(), nullptr, 1, 0, 4);
+      Serial.print("softAP result (open network): ");
       Serial.println(apStarted ? "true" : "false");
     }
     
@@ -369,7 +378,7 @@ void setupWiFi() {
       Serial.println("✗ FAILED to start Access Point!");
       // Try again without parameters
       delay(500);
-      apStarted = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str());
+      apStarted = WiFi.softAP(ap_ssid.c_str());
       Serial.print("Retry softAP result: ");
       Serial.println(apStarted ? "true" : "false");
       if (apStarted) {
@@ -511,6 +520,14 @@ void resetWiFiConfig() {
   ap_password = "plc123456";
   wifi_ap_enabled = true;
   
+  Serial.println("=== Reset WiFi Config ===");
+  Serial.print("Setting ap_ssid to: '");
+  Serial.print(ap_ssid);
+  Serial.println("'");
+  Serial.print("Setting ap_password to: '");
+  Serial.print(ap_password);
+  Serial.println("'");
+  
   // Save only the AP settings, preserving STA settings
   preferences.begin("wifi", false);
   preferences.putString("ap_ssid", ap_ssid);
@@ -518,6 +535,8 @@ void resetWiFiConfig() {
   preferences.putBool("ap_enabled", wifi_ap_enabled);
   // Don't touch STA settings
   preferences.end();
+  
+  Serial.println("WiFi config reset and saved");
 }
 
 void setupOTA() {
