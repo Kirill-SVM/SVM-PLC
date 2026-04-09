@@ -290,12 +290,17 @@ void setupWiFi() {
   Serial.println("\n=== WiFi Configuration ===");
   Serial.println("AP Enabled: " + String(wifi_ap_enabled));
   Serial.println("AP SSID: " + ap_ssid);
+  Serial.println("AP Password length: " + String(ap_password.length()));
   Serial.println("STA Enabled: " + String(wifi_sta_enabled));
   Serial.println("STA SSID: " + sta_ssid);
+  Serial.println("STA Password length: " + String(sta_password.length()));
+  if (sta_password.length() > 0) {
+    Serial.println("STA Password starts with: " + sta_password.substring(0, 1) + "...");
+  }
   
   // VALIDATE STA CONFIGURATION - Disable if invalid
   if (wifi_sta_enabled) {
-    if (sta_ssid.length() == 0 || sta_ssid == "-!-" || sta_ssid.indexOf('\0') >= 0) {
+    if (sta_ssid.length() == 0 || sta_ssid.indexOf('\0') != sta_ssid.length() || sta_ssid.length() > 32) {
       Serial.println("WARNING: Invalid STA SSID detected! Disabling STA mode.");
       wifi_sta_enabled = false;
       sta_ssid = "";
@@ -330,6 +335,9 @@ void setupWiFi() {
     WiFi.mode(WIFI_STA);
   }
   
+  Serial.print("WiFi mode set to: ");
+  Serial.println(WiFi.getMode());
+  
   // Start Access Point FIRST for immediate availability
   if (wifi_ap_enabled) {
     Serial.println("\n=== Starting Access Point ===");
@@ -338,17 +346,36 @@ void setupWiFi() {
     
     // Use channel 1 by default for better compatibility
     // Max connections: 4, Hidden: false
-    bool apStarted = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str(), 1, 0, 4);
+    // Try without password first for testing
+    bool apStarted = WiFi.softAP(ap_ssid.c_str(), "", 1, 0, 4);
+    
+    Serial.print("softAP result (no password): ");
+    Serial.println(apStarted ? "true" : "false");
+    
+    if (!apStarted && ap_password.length() >= 8) {
+      // If no-password AP failed, try with password
+      Serial.println("Retrying with password...");
+      apStarted = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str(), 1, 0, 4);
+      Serial.print("softAP result (with password): ");
+      Serial.println(apStarted ? "true" : "false");
+    }
     
     if (apStarted) {
       Serial.println("✓ Access Point started successfully!");
       Serial.println("AP IP address: " + WiFi.softAPIP().toString());
+      Serial.print("AP network count: ");
+      Serial.println(WiFi.softAPgetStationNum());
     } else {
       Serial.println("✗ FAILED to start Access Point!");
       // Try again without parameters
       delay(500);
-      WiFi.softAP(ap_ssid.c_str(), ap_password.c_str());
-      Serial.println("Retry AP IP: " + WiFi.softAPIP().toString());
+      apStarted = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str());
+      Serial.print("Retry softAP result: ");
+      Serial.println(apStarted ? "true" : "false");
+      if (apStarted) {
+        Serial.println("✓ Access Point started on retry!");
+        Serial.println("Retry AP IP: " + WiFi.softAPIP().toString());
+      }
     }
     delay(500); // Give AP time to stabilize
   }
@@ -363,21 +390,8 @@ void setupWiFi() {
     WiFi.setAutoReconnect(true);
     WiFi.begin(sta_ssid.c_str(), sta_password.c_str());
     
-    // Reduced blocking time - only wait 10 seconds max
-    int attempts = 0;
-    while (WiFi.status() != WL_CONNECTED && attempts < 20) {
-      delay(500);
-      Serial.print(".");
-      attempts++;
-      
-      // Early exit if taking too long - connection will continue in background
-      if (attempts >= 10 && wifi_ap_enabled) {
-        Serial.println("\nSTA connection continuing in background...");
-        Serial.println("AP mode is available now");
-        break;
-      }
-    }
-    Serial.println();
+    // Very short wait - just check once quickly, then let it continue in background
+    delay(1000);  // Give it 1 second to start connecting
     
     if (WiFi.status() == WL_CONNECTED) {
       Serial.println("WiFi connected successfully!");
@@ -390,8 +404,8 @@ void setupWiFi() {
         Serial.println("Note: AP and STA running on channel " + String(WiFi.channel()));
       }
     } else {
-      Serial.println("WiFi connection in progress or failed");
-      Serial.print("Status code: ");
+      Serial.println("WiFi connection in progress in background");
+      Serial.print("Initial status code: ");
       Serial.println(WiFi.status());
       if (wifi_ap_enabled) {
         Serial.println("AP mode available at " + WiFi.softAPIP().toString());
@@ -410,6 +424,18 @@ void setupWiFi() {
 
 // Reconnect to WiFi (can be called from API)
 bool reconnectWiFi() {
+  Serial.println("=== reconnectWiFi called ===");
+  Serial.print("wifi_sta_enabled: ");
+  Serial.println(wifi_sta_enabled);
+  Serial.print("sta_ssid: '");
+  Serial.print(sta_ssid);
+  Serial.println("'");
+  Serial.print("sta_ssid.length(): ");
+  Serial.println(sta_ssid.length());
+  Serial.print("sta_ssid.c_str(): '");
+  Serial.print(sta_ssid.c_str());
+  Serial.println("'");
+  
   if (!wifi_sta_enabled || sta_ssid.length() == 0) {
     Serial.println("STA mode not enabled or no SSID configured");
     return false;
@@ -437,69 +463,35 @@ bool reconnectWiFi() {
     WiFi.mode(WIFI_STA);
   }
   
-  // Start connection attempt
+  // Disconnect any existing connection before attempting new connection
+  WiFi.disconnect(true);
+  delay(1000);
+  
+  // Start connection attempt (non-blocking)
   Serial.println("Starting connection attempt...");
   WiFi.begin(sta_ssid.c_str(), sta_password.c_str());
   
-  // Wait for connection with detailed status updates
-  int attempts = 0;
-  int maxAttempts = 40; // 20 seconds total
-  
-  while (WiFi.status() != WL_CONNECTED && attempts < maxAttempts) {
-    delay(500);
-    
-    // Print status every 5 attempts (2.5 seconds)
-    if (attempts % 5 == 0) {
-      Serial.print("\nAttempt ");
-      Serial.print(attempts / 2);
-      Serial.print("s - Status: ");
-      Serial.print(WiFi.status());
-      Serial.print(" ");
-    } else {
-      Serial.print(".");
-    }
-    
-    attempts++;
-  }
-  Serial.println();
-  
-  // Check final status
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("✓ Connected successfully!");
-    Serial.println("IP address: " + WiFi.localIP().toString());
-    Serial.println("Signal strength: " + String(WiFi.RSSI()) + " dBm");
-    Serial.println("Gateway: " + WiFi.gatewayIP().toString());
-    Serial.println("DNS: " + WiFi.dnsIP().toString());
-    return true;
-  } else {
-    Serial.println("✗ Connection failed!");
-    Serial.print("Final status code: ");
-    Serial.println(WiFi.status());
-    
-    // Decode status code
-    switch(WiFi.status()) {
-      case WL_NO_SSID_AVAIL:
-        Serial.println("Reason: SSID not found - check network name");
-        break;
-      case WL_CONNECT_FAILED:
-        Serial.println("Reason: Connection failed - check password");
-        break;
-      case WL_DISCONNECTED:
-        Serial.println("Reason: Disconnected - network may be out of range");
-        break;
-      case 255:
-        Serial.println("Reason: Timeout - network unreachable or wrong credentials");
-        break;
-      default:
-        Serial.println("Reason: Unknown error");
-    }
-    
-    return false;
-  }
+  // Don't wait - let it connect in background
+  Serial.println("Connection started in background");
+  return true;  // Return true to indicate attempt started
 }
 
 // Save WiFi configuration to preferences
 void saveWiFiConfig() {
+  // Validate data before saving
+  if (sta_ssid.indexOf('\0') != sta_ssid.length() || sta_ssid.length() > 32) {
+    Serial.println("WARNING: Attempted to save invalid STA SSID, clearing it");
+    sta_ssid = "";
+    wifi_sta_enabled = false;
+  }
+  
+  Serial.println("=== Saving WiFi Config ===");
+  Serial.println("AP SSID: " + ap_ssid);
+  Serial.println("AP Password length: " + String(ap_password.length()));
+  Serial.println("STA SSID: " + sta_ssid);
+  Serial.println("STA Password length: " + String(sta_password.length()));
+  Serial.println("STA Enabled: " + String(wifi_sta_enabled));
+  
   preferences.begin("wifi", false);
   preferences.putString("ap_ssid", ap_ssid);
   preferences.putString("ap_pass", ap_password);
@@ -508,6 +500,8 @@ void saveWiFiConfig() {
   preferences.putBool("ap_enabled", wifi_ap_enabled);
   preferences.putBool("sta_enabled", wifi_sta_enabled);
   preferences.end();
+  
+  Serial.println("WiFi config saved to preferences");
 }
 
 // Reset WiFi configuration to defaults
@@ -850,12 +844,59 @@ void setupAPIEndpoints() {
         // Update Station mode settings
         if (request.containsKey("sta_enabled")) {
           wifi_sta_enabled = request["sta_enabled"];
+          Serial.print("Setting wifi_sta_enabled to: ");
+          Serial.println(wifi_sta_enabled);
         }
         if (request.containsKey("sta_ssid")) {
-          sta_ssid = request["sta_ssid"].as<String>();
+          // Try different approaches to get the string
+          const char* ssidPtr = request["sta_ssid"];
+          String newStaSsid;
+          if (ssidPtr) {
+            newStaSsid = String(ssidPtr);
+          } else {
+            newStaSsid = request["sta_ssid"].as<String>();
+          }
+          
+          Serial.print("ssidPtr: ");
+          Serial.println(ssidPtr ? ssidPtr : "NULL");
+          Serial.print("Raw sta_ssid from JSON: '");
+          Serial.print(newStaSsid);
+          Serial.println("'");
+          Serial.print("newStaSsid.length(): ");
+          Serial.println(newStaSsid.length());
+          
+          // Validate SSID - ensure it's not corrupted or invalid
+          int nullIndex = newStaSsid.indexOf('\0');
+          Serial.print("indexOf('\\0'): ");
+          Serial.println(nullIndex);
+          Serial.print("nullIndex == length(): ");
+          Serial.println(nullIndex == newStaSsid.length() ? "true" : "false");
+          
+          if (newStaSsid.length() > 0 && newStaSsid.length() <= 32 && 
+              nullIndex == newStaSsid.length()) {
+            sta_ssid = newStaSsid;
+            Serial.print("After assignment, sta_ssid: '");
+            Serial.print(sta_ssid);
+            Serial.println("'");
+            Serial.print("sta_ssid.length(): ");
+            Serial.println(sta_ssid.length());
+            Serial.print("sta_ssid.c_str(): '");
+            Serial.print(sta_ssid.c_str());
+            Serial.println("'");
+          } else {
+            Serial.println("SSID validation failed");
+            Serial.print("length() > 0: ");
+            Serial.println(newStaSsid.length() > 0 ? "true" : "false");
+            Serial.print("length() <= 32: ");
+            Serial.println(newStaSsid.length() <= 32 ? "true" : "false");
+            Serial.print("nullIndex == length(): ");
+            Serial.println(nullIndex == newStaSsid.length() ? "true" : "false");
+          }
         }
         if (request.containsKey("sta_password")) {
           sta_password = request["sta_password"].as<String>();
+          Serial.print("Set sta_password length to: ");
+          Serial.println(sta_password.length());
         }
         
         // Save configuration
@@ -966,7 +1007,7 @@ void loop() {
       if (millis() - lastWiFiReconnect > WIFI_RECONNECT_INTERVAL) {
         lastWiFiReconnect = millis();
         Serial.println("WiFi disconnected. Attempting reconnect to: " + sta_ssid);
-        WiFi.reconnect();
+        reconnectWiFi();
       }
     }
   }

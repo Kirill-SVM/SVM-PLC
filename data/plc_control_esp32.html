@@ -3417,11 +3417,9 @@ Be specific about:
                         sta_enabled: staEnabled
                     };
                     
-                    // Always include SSID and password if provided, regardless of toggle state
-                    if (staSSID) {
-                        payload.sta_ssid = staSSID;
-                        payload.sta_password = staPassword;
-                    }
+                    // Always include SSID and password fields, even if empty
+                    payload.sta_ssid = staSSID;
+                    payload.sta_password = staPassword;
                     
                     const response = await fetch('/api/wifi/config', {
                         method: 'POST',
