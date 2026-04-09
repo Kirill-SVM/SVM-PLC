@@ -35,10 +35,10 @@ Invoke-RestMethod -Uri "http://192.168.12.123/api/connect" -Method POST -Content
 Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"list"}'
 
 # Read digital input (module 4, channel 1)
-Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"4.1"}'
+Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"g 4 1"}'
 
 # Set digital output ON (module 8, channel 3)
-Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"8.3=1"}'
+Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"s 8 3 1"}'
 ```
 
 ## Endpoints

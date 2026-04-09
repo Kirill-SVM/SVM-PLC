@@ -102,7 +102,7 @@ public:
     
     // Serial.println("Sent to PLC: " + command);
     
-    // Determine if this is a multi-line command
+    // Determine if this is a multi-line command (case-insensitive)
     String cmdUpper = command;
     cmdUpper.toUpperCase();
     cmdUpper.trim();
@@ -121,6 +121,11 @@ public:
         if (isMultiLineCommand) {
           // For LIST and ?, read until ">" is found
           if (c == '>') {
+            // Continue reading for a bit to catch any trailing characters
+            unsigned long endTime = millis();
+            while (millis() - endTime < 100 && plcSerial.available()) {
+              response += (char)plcSerial.read();
+            }
             break;
           }
         } else {
@@ -713,7 +718,7 @@ void setupAPIEndpoints() {
   // Send generic command
   server.on("/api/command", HTTP_POST, []() {
     DynamicJsonDocument request(512);
-    DynamicJsonDocument response(1024);
+    DynamicJsonDocument response(2048);  // Increased size for multi-line responses
     
     if (server.hasArg("plain")) {
       deserializeJson(request, server.arg("plain"));
@@ -721,17 +726,43 @@ void setupAPIEndpoints() {
       if (request.containsKey("command")) {
         String command = request["command"];
         
-        // Use longer timeout for multi-line commands
+        // Use longer timeout for multi-line commands (case-insensitive)
         String cmdUpper = command;
         cmdUpper.toUpperCase();
         cmdUpper.trim();
-        int timeout = (cmdUpper == "LIST" || cmdUpper == "?") ? 2000 : COMMAND_TIMEOUT;
+        int timeout = (cmdUpper == "LIST" || cmdUpper == "?") ? 5000 : COMMAND_TIMEOUT;
         
         String plcResponse = plc.sendCommand(command, timeout);
         
         response["success"] = !plcResponse.startsWith("ERROR");
         response["message"] = plcResponse.startsWith("ERROR") ? "Command failed" : "Command sent successfully";
         response["response"] = plcResponse;
+        
+        // For multi-line commands, also provide the response as an array of lines
+        if (cmdUpper == "LIST" || cmdUpper == "?") {
+          JsonArray lines = response.createNestedArray("lines");
+          String tempResponse = plcResponse;
+          int startPos = 0;
+          int endPos = 0;
+          
+          while ((endPos = tempResponse.indexOf('\n', startPos)) != -1) {
+            String line = tempResponse.substring(startPos, endPos);
+            line.replace("\r", "");  // Remove carriage returns
+            if (line.length() > 0) {
+              lines.add(line);
+            }
+            startPos = endPos + 1;
+          }
+          // Add the last line if any
+          if (startPos < tempResponse.length()) {
+            String line = tempResponse.substring(startPos);
+            line.replace("\r", "");
+            line.trim();
+            if (line.length() > 0) {
+              lines.add(line);
+            }
+          }
+        }
       } else {
         response["success"] = false;
         response["message"] = "Missing command parameter";
