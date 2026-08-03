@@ -195,54 +195,43 @@ public:
     if (!plcConnected && command != "*IDN?") {
       return "ERROR: PLC not connected";
     }
-    
+
     // Clear any pending data
     while (plcSerial.available()) {
       plcSerial.read();
     }
-    
+
     // Send command
     plcSerial.print(command);
     if (!command.endsWith("\r\n") && !command.endsWith("\r")) {
       plcSerial.print("\r\n");
     }
-    
-    // Serial.println("Sent to PLC: " + command);
-    
+
     // Determine if this is a multi-line command (case-insensitive)
     String cmdUpper = command;
     cmdUpper.toUpperCase();
     cmdUpper.trim();
     bool isMultiLineCommand = (cmdUpper == "LIST" || cmdUpper == "?");
-    
-    // Wait for response
+
+    if (isMultiLineCommand) {
+      return readMultiLineResponse(timeout);
+    }
+
+    // Wait for single-line response
     String response = "";
     unsigned long startTime = millis();
-    
+
     while (millis() - startTime < timeout) {
       if (plcSerial.available()) {
         char c = plcSerial.read();
         response += c;
-        
-        // Check for response terminators based on command type
-        if (isMultiLineCommand) {
-          // For LIST and ?, read until ">" is found
-          if (c == '>') {
-            // Continue reading for a bit to catch any trailing characters
-            unsigned long endTime = millis();
-            while (millis() - endTime < 100 && plcSerial.available()) {
-              response += (char)plcSerial.read();
-            }
-            break;
-          }
-        } else {
-          // For single-line commands, check for common terminators
-          if (response.endsWith("\r\n") || response.endsWith("\n") || 
-              response.endsWith("OK") || response.endsWith("ERROR")) {
-            break;
-          }
+
+        // Check for common terminators
+        if (response.endsWith("\r\n") || response.endsWith("\n") ||
+            response.endsWith("OK") || response.endsWith("ERROR")) {
+          break;
         }
-        
+
         // Prevent buffer overflow
         if (response.length() > MAX_RESPONSE_LENGTH) {
           break;
@@ -250,16 +239,67 @@ public:
       }
       delay(1);
     }
-    
+
     response.trim();
     if (response.length() > 0) {
       lastPlcCommunication = millis();
-      // Serial.println("PLC response: " + response);
     } else {
-      // Serial.println("PLC timeout - no response");
       return "ERROR: Command timeout";
     }
-    
+
+    lastPlcResponse = response;
+    return response;
+  }
+
+  String readMultiLineResponse(int timeout) {
+    // Collect everything the PLC emits for the full timeout period.
+    // Multi-line responses (LIST / ?) are stream-based, so a fixed read
+    // window is more reliable than waiting for a single '>' character.
+    String response = "";
+    unsigned long startTime = millis();
+    unsigned long lastDataTime = startTime;
+    bool receivedData = false;
+
+    while (millis() - startTime < timeout) {
+      if (plcSerial.available()) {
+        char c = plcSerial.read();
+        response += c;
+        receivedData = true;
+        lastDataTime = millis();
+
+        // Prevent buffer overflow
+        if (response.length() > MAX_RESPONSE_LENGTH) {
+          break;
+        }
+      } else {
+        // If we already received data and the UART has been idle for a
+        // short while, the PLC is done sending this response.
+        if (receivedData && millis() - lastDataTime > 50) {
+          break;
+        }
+        delay(1);
+      }
+    }
+
+    // Catch any trailing bytes that arrived during the idle window.
+    unsigned long endTime = millis();
+    while (millis() - endTime < 100 && plcSerial.available()) {
+      response += (char)plcSerial.read();
+      if (response.length() > MAX_RESPONSE_LENGTH) {
+        break;
+      }
+    }
+
+    response.trim();
+    if (response.length() > 0) {
+      lastPlcCommunication = millis();
+    } else if (receivedData) {
+      // Data was seen but trimmed away; return empty rather than timeout.
+      return "";
+    } else {
+      return "ERROR: Command timeout";
+    }
+
     lastPlcResponse = response;
     return response;
   }
@@ -998,24 +1038,88 @@ void setupAPIEndpoints() {
   });
   
   // Send generic command
-  server.on("/api/command", HTTP_POST, []() {
+  server.on("/api/command", HTTP_ANY, []() {
+    Serial.println("[WEB] /api/command requested");
     DynamicJsonDocument request(512);
     DynamicJsonDocument response(2048);  // Increased size for multi-line responses
-    
-    if (server.hasArg("plain")) {
-      deserializeJson(request, server.arg("plain"));
-      
-      if (request.containsKey("command")) {
-        String command = request["command"];
-        
+
+    String command;
+    bool hasCommand = false;
+
+    // 1. URL query parameter or form-encoded argument: ?command=*IDN?
+    if (server.hasArg("command")) {
+      command = server.arg("command");
+      command.trim();
+      hasCommand = command.length() > 0;
+      if (hasCommand) {
+        Serial.println("[WEB] /api/command using query/command arg: '" + command + "'");
+      }
+    }
+
+    // 2. JSON body or raw plain body
+    if (!hasCommand && server.hasArg("plain")) {
+      String body = server.arg("plain");
+      Serial.println("[WEB] /api/command body length: " + String(body.length()));
+      Serial.println("[WEB] /api/command body: '" + body + "'");
+      DeserializationError jsonError = deserializeJson(request, body);
+      if (jsonError) {
+        Serial.println("[WEB] /api/command JSON parse error: " + String(jsonError.c_str()));
+      } else {
+        Serial.println("[WEB] /api/command JSON parsed OK");
+      }
+
+      if (!jsonError && request.containsKey("command")) {
+        command = request["command"].as<String>();
+        hasCommand = true;
+        Serial.println("[WEB] /api/command parsed JSON command: '" + command + "'");
+      } else {
+        // Fallback: treat the raw body as the command (convenient for curl/plain text).
+        command = body;
+        command.trim();
+        // If the user quoted the command for the shell (e.g. curl -d '"?"'),
+        // remove one matching pair of surrounding quotes.
+        if (command.startsWith("\"") && command.endsWith("\"") && command.length() >= 2) {
+          command = command.substring(1, command.length() - 1);
+          command.trim();
+        }
+        hasCommand = command.length() > 0;
+        if (hasCommand) {
+          Serial.println("[WEB] /api/command using plain body command: '" + command + "'");
+        }
+      }
+    }
+
+    if (hasCommand) {
+
+        // The PLC must be in control mode before raw commands are accepted.
+        // The /api/connect path does this implicitly; ensure it here as well.
+        Serial.println("[WEB] /api/command plc.isConnected() = " + String(plc.isConnected()));
+        if (!plc.isConnected()) {
+          Serial.println("[WEB] /api/command calling connectToPLC...");
+          if (!plc.connectToPLC()) {
+            Serial.println("[WEB] /api/command connectToPLC failed");
+            response["success"] = false;
+            response["message"] = "Failed to connect to PLC before sending command";
+            response["response"] = "ERROR: PLC connection failed";
+            String responseStr;
+            serializeJson(response, responseStr);
+            server.send(200, "application/json", responseStr);
+            return;
+          }
+          Serial.println("[WEB] /api/command connectToPLC succeeded");
+        }
+
         // Use longer timeout for multi-line commands (case-insensitive)
         String cmdUpper = command;
         cmdUpper.toUpperCase();
         cmdUpper.trim();
         int timeout = (cmdUpper == "LIST" || cmdUpper == "?") ? 5000 : COMMAND_TIMEOUT;
-        
+
+        Serial.println("[WEB] /api/command sending to PLC: '" + command + "' timeout=" + String(timeout));
         String plcResponse = plc.sendCommand(command, timeout);
-        
+        Serial.println("[WEB] /api/command PLC raw response length: " + String(plcResponse.length()));
+        Serial.println("[WEB] /api/command PLC raw response: '" + plcResponse + "'");
+
         response["success"] = !plcResponse.startsWith("ERROR");
         response["message"] = plcResponse.startsWith("ERROR") ? "Command failed" : "Command sent successfully";
         response["response"] = plcResponse;
@@ -1047,13 +1151,9 @@ void setupAPIEndpoints() {
         }
       } else {
         response["success"] = false;
-        response["message"] = "Missing command parameter";
+        response["message"] = "Missing command parameter or empty body";
       }
-    } else {
-      response["success"] = false;
-      response["message"] = "Invalid request format";
-    }
-    
+
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
@@ -1062,7 +1162,7 @@ void setupAPIEndpoints() {
   
   // Get status
   server.on("/api/status", HTTP_GET, []() {
-    Serial.println("[WEB] /api/status requested");
+   Serial.println("[WEB] /api/status requested");
     DynamicJsonDocument response(1024);
     
     response["success"] = true;
@@ -1086,7 +1186,7 @@ void setupAPIEndpoints() {
 
   // Get current PLC data
   server.on("/api/plc/data", HTTP_GET, []() {
-    Serial.println("[WEB] /api/plc/data requested");
+   Serial.println("[WEB] /api/plc/data requested");
     DynamicJsonDocument response(4096);
 
     response["success"] = true;
@@ -1095,7 +1195,7 @@ void setupAPIEndpoints() {
     response["last_response"] = lastPlcResponse;
 
     if (plc.isConnected()) {
-      String plcData = plc.sendCommand("LIST", 5000);
+      String plcData = plc.sendCommand("?", 5000);
       if (!plcData.startsWith("ERROR")) {
         response["message"] = "PLC data retrieved successfully";
         response["raw"] = plcData;

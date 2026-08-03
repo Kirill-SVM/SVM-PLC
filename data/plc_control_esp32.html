@@ -2734,18 +2734,35 @@
                             <li><strong>GET /api/plc/data</strong> – Returns the latest PLC data payload and parsed response lines.</li>
                             <li><strong>POST /api/connect</strong> – Connects the PLC client.</li>
                             <li><strong>POST /api/disconnect</strong> – Disconnects from the PLC.</li>
-                            <li><strong>POST /api/command</strong> – Sends a PLC command payload.</li>
+                            <li><strong>POST /api/command</strong> – Sends a PLC command payload. Also accepts <code>?command=...</code> query parameter or plain-text body.</li>
                             <li><strong>GET /api/lan/config</strong> and <strong>POST /api/lan/config</strong> – Read or update LAN settings.</li>
                             <li><strong>GET /api/wifi/config</strong> and <strong>POST /api/wifi/config</strong> – Read or update WiFi settings.</li>
                             <li><strong>POST /api/wifi/reset</strong> – Reset AP defaults.</li>
                             <li><strong>POST /api/wifi/reconnect</strong> – Attempt to reconnect the station to WiFi.</li>
                             <li><strong>POST /api/restart</strong> – Restarts the SVM-PLC device.</li>
+                            <li><strong>POST /api/firmware/update</strong> – Upload a firmware image (.bin) and reboot.</li>
                             <li><strong>POST /api/filesystem/update</strong> – Upload a LittleFS image (.bin) and reboot.</li>
                         </ul>
+                        <h4>Command Formats</h4>
+                        <p><code>/api/command</code> can be called in any of these ways:</p>
+                        <ul>
+                            <li>Query parameter: <code>/api/command?command=*IDN?</code></li>
+                            <li>Plain-text body: <code>curl -X POST .../api/command -H "Content-Type: text/plain" -d "*IDN?"</code></li>
+                            <li>JSON body: <code>curl -X POST .../api/command -H "Content-Type: application/json" -d '{"command":"*IDN?"}'</code></li>
+                        </ul>
+                        <p>If the PLC is not already connected, the endpoint enters control mode automatically before sending the command.</p>
                         <h4>Example curl Commands</h4>
                         <pre style="background: #f8f9fa; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px;">curl http://192.168.1.145/api/info
 curl http://192.168.1.145/api/status
 curl http://192.168.1.145/api/plc/data
+
+# Simplest form: command as URL parameter
+curl "http://192.168.1.145/api/command?command=*IDN?"
+
+# Multi-word command as URL parameter (URL-encode spaces)
+curl "http://192.168.1.145/api/command?command=GET%20AI0"
+
+# JSON body (used by the web UI)
 curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json" -d '{"command":"*IDN?"}'</pre>
                     </div>
                 </div>
