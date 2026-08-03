@@ -3,6 +3,7 @@
 
 
 #include <WiFi.h>
+#include <ETH.h>
 #include <WebServer.h>
 #include "FS.h"
 #include "LittleFS.h"
@@ -10,6 +11,7 @@
 #include <time.h>
 #include <ArduinoOTA.h>
 #include <Preferences.h>
+#include <Update.h>
 
 // WiFi Configuration - Runtime variables
 String ap_ssid = "PLC-Control";
@@ -22,10 +24,27 @@ bool wifi_sta_enabled = false;
 // Preferences object for persistent storage
 Preferences preferences;
 
+// Network configuration state
+bool lan_dhcp_enabled = true;
+String lan_ip = "192.168.1.50";
+String lan_gateway = "192.168.1.1";
+String lan_subnet = "255.255.255.0";
+String lan_dns1 = "8.8.8.8";
+String lan_dns2 = "8.8.4.4";
+
 // Hardware Configuration
 // #define PLC_SERIAL_RX 16
 // #define PLC_SERIAL_TX 17
 #define PLC_BAUD_RATE 115200
+#define PLC_UART_RX_PIN 5
+#define PLC_UART_TX_PIN 17
+// WT32-ETH01 LAN8720 wiring
+constexpr eth_phy_type_t ETH_PHY_TYPE_CFG = ETH_PHY_LAN8720;
+constexpr int ETH_PHY_ADDR_CFG = 1;
+constexpr int ETH_PHY_MDC_CFG = 23;
+constexpr int ETH_PHY_MDIO_CFG = 18;
+constexpr int ETH_PHY_POWER_CFG = 16;
+constexpr eth_clock_mode_t ETH_CLK_MODE_CFG = ETH_CLOCK_GPIO0_IN;
 #define LED_RED   21 //4  // red LED on esp32-2432s028
 #define LED_GREEN 21 // 16   // green LED on esp32-2432s028
 #define LED_BLUE  21 //17    // blue LED on esp32-2432s028
@@ -36,7 +55,7 @@ Preferences preferences;
 #define HEARTBEAT_INTERVAL 30000
 
 WebServer server(80);
-HardwareSerial plcSerial(0);
+HardwareSerial plcSerial(2);
 
 // Global state
 bool plcConnected = false;
@@ -46,8 +65,23 @@ bool ledState = false;
 unsigned long lastHeartbeat = 0;
 unsigned long lastWiFiCheck = 0;
 unsigned long lastWiFiReconnect = 0;
+unsigned long lastAutoConnectAttempt = 0;
+bool ethernetActive = false;
+bool ethernetLinkUp = false;
+bool firmwareUpdateReadyToReboot = false;
+String firmwareUpdateMessage = "";
+bool filesystemUpdateReadyToReboot = false;
+String filesystemUpdateMessage = "";
+bool plcStartupRetryActive = false;
+bool plcStartupWaitingForClient = true;
+unsigned long plcStartupRetryDeadline = 0;
+unsigned long plcStartupRetryLastAttempt = 0;
 #define WIFI_CHECK_INTERVAL 10000      // Check WiFi every 10 seconds
 #define WIFI_RECONNECT_INTERVAL 30000   // Wait 30 seconds between reconnect attempts
+#define AUTO_CONNECT_RETRY_INTERVAL 30000
+#define PLC_STARTUP_RETRY_INTERVAL 5000
+#define PLC_STARTUP_RETRY_WINDOW 20000
+#define PLC_STARTUP_STABILIZATION_DELAY 3000
 
 // PLC Communication Class
 class PLCController {
@@ -58,30 +92,103 @@ private:
   
 public:
   bool initializeSerial() {
-    plcSerial.begin(PLC_BAUD_RATE); //, SERIAL_8N1, PLC_SERIAL_RX, PLC_SERIAL_TX);
+#if defined(ARDUINO_WT32_ETH01)
+    plcSerial.begin(PLC_BAUD_RATE, SERIAL_8N1, PLC_UART_RX_PIN, PLC_UART_TX_PIN);
+#else
+    plcSerial.begin(PLC_BAUD_RATE);
+#endif
     // Serial.println("PLC UART initialized");
+    return true;
+  }
+
+  bool enterControlMode() {
+    // Clear any accumulated UART chatter first.
+    while (plcSerial.available()) {
+      plcSerial.read();
+    }
+
+    // Send the control-mode wake-up twice, then discard any immediate response
+    // that the PLC emits while changing mode.
+    plcSerial.print("?");
+    plcSerial.print("\r\n");
+    delay(10);
+    plcSerial.print("?");
+    plcSerial.print("\r\n");
+
+    unsigned long start = millis();
+    while (millis() - start < 50) {
+      while (plcSerial.available()) {
+        plcSerial.read();
+      }
+      delay(1);
+    }
+
+    while (plcSerial.available()) {
+      plcSerial.read();
+    }
+
     return true;
   }
   
   bool connectToPLC() {
-    // Serial.println("Attempting to connect to PLC...");
-    
-    // Send INFO command to test connection
-    String response = sendCommand("*IDN?", 100);
-    if (response.length() > 0 && !response.startsWith("ERROR")) {
-      plcConnected = true;
-      lastPlcCommunication = millis();
-      // Serial.println("PLC connection established");
+    Serial.println("[PLC] connectToPLC() start");
+
+    // Some PLCs emit startup text on the UART until control mode is entered.
+    enterControlMode();
+    delay(100);
+
+    // Give the PLC a couple of chances to answer after startup chatter.
+    for (int probe = 0; probe < 3; probe++) {
+      Serial.println("[PLC] probe " + String(probe + 1) + "/3");
+      String response = sendCommand("*IDN?", 1000);
+      Serial.println("[PLC] probe response: " + response);
+      if (response.length() > 0 && !response.startsWith("ERROR")) {
+        plcConnected = true;
+        lastPlcCommunication = millis();
+        plcStartupRetryActive = false;
+        plcStartupRetryDeadline = 0;
+        plcStartupRetryLastAttempt = 0;
+        Serial.println("[PLC] connect success");
+        return true;
+      }
+
+      // Clear any partial input and give the PLC a moment before retrying.
+      while (plcSerial.available()) {
+        char c = plcSerial.read();
+        Serial.print("[PLC] drain:");
+        Serial.write(c);
+        Serial.println();
+      }
+      delay(250);
+    }
+
+    Serial.println("[PLC] connect failed");
+    return false;
+  }
+
+  bool autoConnect() {
+    Serial.println("[PLC] autoConnect() called");
+    if (plcConnected) {
+      Serial.println("[PLC] already connected, skipping");
       return true;
     }
-    
-    // Serial.println("PLC connection failed");
+
+    for (int attempt = 1; attempt <= 3; attempt++) {
+      Serial.println("[PLC] auto-connect attempt " + String(attempt) + "/3");
+      if (connectToPLC()) {
+        Serial.println("[PLC] auto-connect succeeded");
+        return true;
+      }
+      delay(500);
+    }
+
+    Serial.println("[PLC] auto-connect failed");
     return false;
   }
   
   void disconnectFromPLC() {
     plcConnected = false;
-    // Serial.println("PLC disconnected");
+    Serial.println("[PLC] disconnectFromPLC() called");
   }
   
   String sendCommand(String command, int timeout = COMMAND_TIMEOUT) {
@@ -182,19 +289,30 @@ public:
   }
   
   bool isConnected() {
-    return plcConnected && (millis() - lastPlcCommunication < 30000);
+    return plcConnected;
   }
   
   void heartbeat() {
-    if (plcConnected && (millis() - lastHeartbeat > HEARTBEAT_INTERVAL)) {
-      String response = sendCommand("*IDN?", 100);
+    if (!plcConnected) {
+      return;
+    }
+
+    Serial.println("[PLC] heartbeat tick");
+
+    if (millis() - lastHeartbeat > HEARTBEAT_INTERVAL) {
       lastHeartbeat = millis();
-      
+
+      // Skip aggressive heartbeat checks while the startup retry window is still active.
+      if (plcStartupRetryActive) {
+        return;
+      }
+
+      String response = sendCommand("*IDN?", 1000);
       if (response.startsWith("ERROR") || response.length() == 0) {
-        // Connection might be lost
+        // Only mark disconnected if we have been quiet for a long time.
         if (millis() - lastPlcCommunication > 60000) {
           plcConnected = false;
-          // Serial.println("PLC connection lost - heartbeat failed");
+          Serial.println("PLC heartbeat failed; marking disconnected");
         }
       }
     }
@@ -204,17 +322,28 @@ public:
 PLCController plc;
 
 // Function declarations
+void initializeEthernet();
+bool networkIsConnected();
+String getNetworkIP();
+String getNetworkMacAddress();
+String getNetworkSSID();
+int getNetworkRSSI();
+int getNetworkStatusCode();
+String getNetworkStatusText();
+String getNetworkModeName();
 void setupWiFi();
 void setupOTA();
 void setupWebServer();
 void setupAPIEndpoints();
 void handleFileUpload();
+void handleFirmwareUpload();
+void handleFilesystemUpload();
 
 // HTML Content (compressed/minified version)
 const char* html_content = R"rawliteral(
 <!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PLC Control - ESP32</title>
+<title>PLC Control - SVM-PLC</title>
 <script>
 // Note: This would contain the compressed version of plc_control_esp32.html
 // For development, ESP32 can serve the full HTML file from LittleFS
@@ -224,12 +353,16 @@ window.location = '/plc_control_esp32.html';
 )rawliteral";
 
 void setup() {
-  // Initialize USB CDC Serial for ESP32-S3
+  // Initialize UART0 for debug output on WT32-ETH01
+#if defined(ARDUINO_WT32_ETH01)
+  Serial.begin(115200, SERIAL_8N1, RXD0, TXD0);
+#else
   Serial.begin(115200);
-  delay(1000); // Wait for USB CDC to initialize
+#endif
+  delay(1000);
   
   Serial.println("\n\n======================");
-  Serial.println("ESP32-S3 PLC Control");
+  Serial.println("WT32-ETH01 PLC Control");
   Serial.println("======================");
   
   pinMode(LED_RED, OUTPUT);
@@ -251,7 +384,7 @@ void setup() {
   // Initialize PLC communication
   Serial.println("Initializing PLC serial...");
   plc.initializeSerial();
-  
+
   // Setup WiFi
   setupWiFi();
   
@@ -266,22 +399,164 @@ void setup() {
   setupWebServer();
   
   server.begin();
+  plcStartupWaitingForClient = true;
+  Serial.println("Waiting for web client before starting PLC auto-connect...");
   delay(3000);
   
   Serial.println("\n======================");
   Serial.println("SERVER STARTED!");
   Serial.println("======================");
-  if (wifi_ap_enabled) {
+  if (ethernetActive && ETH.linkUp()) {
+    Serial.println("Ethernet IP: " + ETH.localIP().toString());
+  } else if (wifi_ap_enabled) {
     Serial.println("Access Point: " + ap_ssid);
     Serial.println("AP IP: " + WiFi.softAPIP().toString());
   }
-  if (wifi_sta_enabled && WiFi.status() == WL_CONNECTED) {
+  if (!ethernetActive && wifi_sta_enabled && WiFi.status() == WL_CONNECTED) {
     Serial.println("Station IP: " + WiFi.localIP().toString());
   }
   Serial.println("======================\n");
 }
 
+void initializeEthernet() {
+  WiFi.mode(WIFI_OFF);
+  Serial.println("Initializing Ethernet for WT32-ETH01...");
+  Serial.printf("ETH config: phy=%d mdc=%d mdio=%d power=%d clk=GPIO0_IN\n",
+    ETH_PHY_ADDR_CFG, ETH_PHY_MDC_CFG, ETH_PHY_MDIO_CFG, ETH_PHY_POWER_CFG);
+  Serial.println("LAN mode: " + String(lan_dhcp_enabled ? "DHCP" : "Static"));
+  if (lan_dhcp_enabled) {
+    Serial.println("LAN DHCP enabled; static IP values will be ignored.");
+  }
+
+  pinMode(ETH_PHY_POWER_CFG, OUTPUT);
+  digitalWrite(ETH_PHY_POWER_CFG, LOW);
+  delay(200);
+  digitalWrite(ETH_PHY_POWER_CFG, HIGH);
+  delay(1000);
+
+  if (!lan_dhcp_enabled) {
+    IPAddress ip, gateway, subnet, dns1, dns2;
+    if (ip.fromString(lan_ip) && gateway.fromString(lan_gateway) && subnet.fromString(lan_subnet) && dns1.fromString(lan_dns1) && dns2.fromString(lan_dns2)) {
+      ETH.config(ip, gateway, subnet, dns1, dns2);
+      Serial.println("Static LAN addresses configured");
+    } else {
+      Serial.println("Invalid static LAN configuration, falling back to DHCP");
+      lan_dhcp_enabled = true;
+    }
+  }
+
+  ethernetActive = ETH.begin(
+    ETH_PHY_ADDR_CFG,
+    ETH_PHY_POWER_CFG,
+    ETH_PHY_MDC_CFG,
+    ETH_PHY_MDIO_CFG,
+    ETH_PHY_TYPE_CFG,
+    ETH_CLK_MODE_CFG
+  );
+
+  delay(2000);
+  ethernetLinkUp = ETH.linkUp();
+  Serial.println("Ethernet initialization complete");
+  Serial.println("Ethernet link: " + String(ethernetLinkUp ? "up" : "down"));
+  if (ethernetActive) {
+    Serial.println("Ethernet active flag: true");
+    Serial.println("Ethernet IP: " + ETH.localIP().toString());
+  } else {
+    Serial.println("Ethernet active flag: false");
+  }
+
+  if (!ethernetLinkUp) {
+    Serial.println("PHY did not establish link. Check board power/reset/PHY wiring.");
+  }
+}
+
+bool networkIsConnected() {
+  if (ethernetActive) {
+    return ETH.linkUp();
+  }
+  return WiFi.status() == WL_CONNECTED;
+}
+
+String getNetworkIP() {
+  if (ethernetActive && ETH.linkUp()) {
+    return ETH.localIP().toString();
+  }
+  return WiFi.localIP().toString();
+}
+
+String getNetworkMacAddress() {
+  if (ethernetActive) {
+    return ETH.macAddress();
+  }
+  return WiFi.macAddress();
+}
+
+String getNetworkSSID() {
+  if (ethernetActive) {
+    return "Ethernet";
+  }
+  return WiFi.SSID();
+}
+
+int getNetworkRSSI() {
+  if (ethernetActive) {
+    return 0;
+  }
+  return WiFi.RSSI();
+}
+
+int getNetworkStatusCode() {
+  if (ethernetActive) {
+    return ETH.linkUp() ? 0 : 1;
+  }
+  return WiFi.status();
+}
+
+String getNetworkStatusText() {
+  if (ethernetActive) {
+    return ETH.linkUp() ? "connected" : "disconnected";
+  }
+  return WiFi.status() == WL_CONNECTED ? "connected" : "disconnected";
+}
+
+String getNetworkModeName() {
+  if (ethernetActive) {
+    return "ethernet";
+  }
+  return "wifi";
+}
+
+void loadLanConfig() {
+  preferences.begin("lan", false);
+  lan_dhcp_enabled = preferences.getBool("dhcp_enabled", true);
+  lan_ip = preferences.getString("ip", "192.168.1.50");
+  lan_gateway = preferences.getString("gateway", "192.168.1.1");
+  lan_subnet = preferences.getString("subnet", "255.255.255.0");
+  lan_dns1 = preferences.getString("dns1", "8.8.8.8");
+  lan_dns2 = preferences.getString("dns2", "8.8.4.4");
+  preferences.end();
+}
+
+void saveLanConfig() {
+  preferences.begin("lan", false);
+  preferences.putBool("dhcp_enabled", lan_dhcp_enabled);
+  preferences.putString("ip", lan_ip);
+  preferences.putString("gateway", lan_gateway);
+  preferences.putString("subnet", lan_subnet);
+  preferences.putString("dns1", lan_dns1);
+  preferences.putString("dns2", lan_dns2);
+  preferences.end();
+}
+
 void setupWiFi() {
+  Serial.println("\n=== Network Configuration ===");
+  loadLanConfig();
+  initializeEthernet();
+  if (ethernetActive && ETH.linkUp()) {
+    Serial.println("Using Ethernet network");
+    return;
+  }
+  
   // Load WiFi settings from preferences
   preferences.begin("wifi", false);
   ap_ssid = preferences.getString("ap_ssid", "PLC-Control");
@@ -438,6 +713,10 @@ void setupWiFi() {
 
 // Reconnect to WiFi (can be called from API)
 bool reconnectWiFi() {
+  if (ethernetActive && ETH.linkUp()) {
+    return true;
+  }
+  
   Serial.println("=== reconnectWiFi called ===");
   Serial.print("wifi_sta_enabled: ");
   Serial.println(wifi_sta_enabled);
@@ -630,6 +909,7 @@ void setupWebServer() {
   
   // Handle 404 - try to serve from LittleFS first
   server.onNotFound([]() {
+    Serial.println("[WEB] 404 for " + server.uri());
     String path = server.uri();
     
     // List of optional paths that may not exist (plugins, actions, etc.)
@@ -682,6 +962,7 @@ void setupWebServer() {
 void setupAPIEndpoints() {
   // Connect to PLC
   server.on("/api/connect", HTTP_POST, []() {
+    Serial.println("[WEB] /api/connect requested");
     DynamicJsonDocument response(512);
     
     bool success = plc.connectToPLC();
@@ -704,6 +985,7 @@ void setupAPIEndpoints() {
   
   // Disconnect from PLC
   server.on("/api/disconnect", HTTP_POST, []() {
+    Serial.println("[WEB] /api/disconnect requested");
     plc.disconnectFromPLC();
     
     DynamicJsonDocument response(256);
@@ -780,6 +1062,7 @@ void setupAPIEndpoints() {
   
   // Get status
   server.on("/api/status", HTTP_GET, []() {
+    Serial.println("[WEB] /api/status requested");
     DynamicJsonDocument response(1024);
     
     response["success"] = true;
@@ -800,6 +1083,57 @@ void setupAPIEndpoints() {
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
   });
+
+  // Get current PLC data
+  server.on("/api/plc/data", HTTP_GET, []() {
+    Serial.println("[WEB] /api/plc/data requested");
+    DynamicJsonDocument response(4096);
+
+    response["success"] = true;
+    response["connected"] = plc.isConnected();
+    response["last_communication"] = lastPlcCommunication;
+    response["last_response"] = lastPlcResponse;
+
+    if (plc.isConnected()) {
+      String plcData = plc.sendCommand("LIST", 5000);
+      if (!plcData.startsWith("ERROR")) {
+        response["message"] = "PLC data retrieved successfully";
+        response["raw"] = plcData;
+
+        JsonArray lines = response.createNestedArray("lines");
+        String tempResponse = plcData;
+        int startPos = 0;
+        int endPos = 0;
+
+        while ((endPos = tempResponse.indexOf('\n', startPos)) != -1) {
+          String line = tempResponse.substring(startPos, endPos);
+          line.replace("\r", "");
+          if (line.length() > 0) {
+            lines.add(line);
+          }
+          startPos = endPos + 1;
+        }
+
+        if (startPos < tempResponse.length()) {
+          String line = tempResponse.substring(startPos);
+          line.replace("\r", "");
+          line.trim();
+          if (line.length() > 0) {
+            lines.add(line);
+          }
+        }
+      } else {
+        response["message"] = "PLC data request failed";
+        response["raw"] = "";
+      }
+    } else {
+      response["message"] = "PLC is not connected";
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
   
   // Get system information
   server.on("/api/info", HTTP_GET, []() {
@@ -811,11 +1145,11 @@ void setupAPIEndpoints() {
     JsonObject esp32Info = response.createNestedObject("esp32_info");
     esp32Info["free_heap"] = ESP.getFreeHeap();
     esp32Info["uptime"] = millis() / 1000; // uptime in seconds
-    esp32Info["wifi_status"] = WiFi.status() == WL_CONNECTED ? "connected" : "disconnected";
-    esp32Info["ip_address"] = WiFi.localIP().toString();
-    esp32Info["mac_address"] = WiFi.macAddress();
-    esp32Info["rssi"] = WiFi.RSSI();
-    esp32Info["ssid"] = WiFi.SSID();
+    esp32Info["wifi_status"] = getNetworkStatusText();
+    esp32Info["ip_address"] = getNetworkIP();
+    esp32Info["mac_address"] = getNetworkMacAddress();
+    esp32Info["rssi"] = getNetworkRSSI();
+    esp32Info["ssid"] = getNetworkSSID();
     
     // PLC information
     JsonObject plcInfo = response.createNestedObject("plc_info");
@@ -846,7 +1180,109 @@ void setupAPIEndpoints() {
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
   }, handleFileUpload);
+
+  // Firmware upload endpoint
+  server.on("/api/firmware/update", HTTP_POST, []() {
+    DynamicJsonDocument response(512);
+    if (firmwareUpdateReadyToReboot) {
+      response["success"] = true;
+      response["message"] = "Firmware update completed successfully. Rebooting...";
+    } else {
+      response["success"] = false;
+      response["message"] = firmwareUpdateMessage.length() > 0 ? firmwareUpdateMessage : "Firmware update failed";
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+
+    if (firmwareUpdateReadyToReboot) {
+      delay(1000);
+      ESP.restart();
+    }
+  }, handleFirmwareUpload);
+
+  // Filesystem image upload endpoint
+  server.on("/api/filesystem/update", HTTP_POST, []() {
+    DynamicJsonDocument response(512);
+    if (filesystemUpdateReadyToReboot) {
+      response["success"] = true;
+      response["message"] = "Filesystem update completed successfully. Rebooting...";
+    } else {
+      response["success"] = false;
+      response["message"] = filesystemUpdateMessage.length() > 0 ? filesystemUpdateMessage : "Filesystem update failed";
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+
+    if (filesystemUpdateReadyToReboot) {
+      delay(1000);
+      ESP.restart();
+    }
+  }, handleFilesystemUpload);
   
+  // Get LAN configuration
+  server.on("/api/lan/config", HTTP_GET, []() {
+    DynamicJsonDocument response(1024);
+    response["success"] = true;
+    response["dhcp_enabled"] = lan_dhcp_enabled;
+    response["ip"] = lan_ip;
+    response["gateway"] = lan_gateway;
+    response["subnet"] = lan_subnet;
+    response["dns1"] = lan_dns1;
+    response["dns2"] = lan_dns2;
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Update LAN configuration
+  server.on("/api/lan/config", HTTP_POST, []() {
+    DynamicJsonDocument request(1024);
+    DynamicJsonDocument response(512);
+
+    if (server.hasArg("plain")) {
+      DeserializationError error = deserializeJson(request, server.arg("plain"));
+      if (error) {
+        response["success"] = false;
+        response["message"] = "Invalid JSON: " + String(error.c_str());
+      } else {
+        if (request.containsKey("dhcp_enabled")) {
+          lan_dhcp_enabled = request["dhcp_enabled"];
+        }
+        if (request.containsKey("ip")) {
+          lan_ip = request["ip"].as<String>();
+        }
+        if (request.containsKey("gateway")) {
+          lan_gateway = request["gateway"].as<String>();
+        }
+        if (request.containsKey("subnet")) {
+          lan_subnet = request["subnet"].as<String>();
+        }
+        if (request.containsKey("dns1")) {
+          lan_dns1 = request["dns1"].as<String>();
+        }
+        if (request.containsKey("dns2")) {
+          lan_dns2 = request["dns2"].as<String>();
+        }
+
+        saveLanConfig();
+        response["success"] = true;
+        response["message"] = "LAN configuration updated. Restart required to apply changes.";
+        response["restart_required"] = true;
+      }
+    } else {
+      response["success"] = false;
+      response["message"] = "Invalid request format - no body";
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
   // Get WiFi configuration
   server.on("/api/wifi/config", HTTP_GET, []() {
     DynamicJsonDocument response(1024);
@@ -862,10 +1298,10 @@ void setupAPIEndpoints() {
     response["sta_password_set"] = sta_password.length() > 0;
     
     // Current status
-    response["wifi_mode"] = WiFi.getMode();
-    response["ap_ip"] = WiFi.softAPIP().toString();
-    response["sta_ip"] = WiFi.localIP().toString();
-    response["sta_connected"] = WiFi.status() == WL_CONNECTED;
+    response["wifi_mode"] = getNetworkModeName();
+    response["ap_ip"] = getNetworkIP();
+    response["sta_ip"] = getNetworkIP();
+    response["sta_connected"] = networkIsConnected();
     
     String responseStr;
     serializeJson(response, responseStr);
@@ -899,7 +1335,6 @@ void setupAPIEndpoints() {
           Serial.println(wifi_sta_enabled);
         }
         if (request.containsKey("sta_ssid")) {
-          // Try different approaches to get the string
           const char* ssidPtr = request["sta_ssid"];
           String newStaSsid;
           if (ssidPtr) {
@@ -907,47 +1342,29 @@ void setupAPIEndpoints() {
           } else {
             newStaSsid = request["sta_ssid"].as<String>();
           }
-          
-          Serial.print("ssidPtr: ");
-          Serial.println(ssidPtr ? ssidPtr : "NULL");
-          Serial.print("Raw sta_ssid from JSON: '");
-          Serial.print(newStaSsid);
-          Serial.println("'");
-          Serial.print("newStaSsid.length(): ");
-          Serial.println(newStaSsid.length());
-          
-          // Validate SSID - ensure it's not corrupted or invalid
-          int nullIndex = newStaSsid.indexOf('\0');
-          Serial.print("indexOf('\\0'): ");
-          Serial.println(nullIndex);
-          Serial.print("nullIndex == length(): ");
-          Serial.println(nullIndex == newStaSsid.length() ? "true" : "false");
-          
-          if (newStaSsid.length() > 0 && newStaSsid.length() <= 32 && 
-              nullIndex == newStaSsid.length()) {
-            sta_ssid = newStaSsid;
-            Serial.print("After assignment, sta_ssid: '");
-            Serial.print(sta_ssid);
-            Serial.println("'");
-            Serial.print("sta_ssid.length(): ");
-            Serial.println(sta_ssid.length());
-            Serial.print("sta_ssid.c_str(): '");
-            Serial.print(sta_ssid.c_str());
-            Serial.println("'");
+
+          if (newStaSsid.length() > 0) {
+            int nullIndex = newStaSsid.indexOf('\0');
+            if (newStaSsid.length() <= 32 && nullIndex == newStaSsid.length()) {
+              sta_ssid = newStaSsid;
+              Serial.print("Updated STA SSID to: ");
+              Serial.println(sta_ssid);
+            } else {
+              Serial.println("WARNING: Attempted to save invalid STA SSID, preserving existing SSID");
+            }
           } else {
-            Serial.println("SSID validation failed");
-            Serial.print("length() > 0: ");
-            Serial.println(newStaSsid.length() > 0 ? "true" : "false");
-            Serial.print("length() <= 32: ");
-            Serial.println(newStaSsid.length() <= 32 ? "true" : "false");
-            Serial.print("nullIndex == length(): ");
-            Serial.println(nullIndex == newStaSsid.length() ? "true" : "false");
+            Serial.println("STA SSID empty, preserving existing SSID");
           }
         }
         if (request.containsKey("sta_password")) {
-          sta_password = request["sta_password"].as<String>();
-          Serial.print("Set sta_password length to: ");
-          Serial.println(sta_password.length());
+          String newStaPassword = request["sta_password"].as<String>();
+          if (newStaPassword.length() > 0) {
+            sta_password = newStaPassword;
+            Serial.print("Updated STA password length to: ");
+            Serial.println(sta_password.length());
+          } else {
+            Serial.println("STA password empty, preserving existing password");
+          }
         }
         
         // Save configuration
@@ -981,11 +1398,11 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
   
-  // Restart ESP32
+  // Restart SVM-PLC
   server.on("/api/restart", HTTP_POST, []() {
     DynamicJsonDocument response(256);
     response["success"] = true;
-    response["message"] = "Restarting ESP32...";
+    response["message"] = "Restarting SVM-PLC...";
     
     String responseStr;
     serializeJson(response, responseStr);
@@ -1011,11 +1428,11 @@ void setupAPIEndpoints() {
       }
       
       response["message"] = "WiFi reconnected successfully";
-      response["ip_address"] = WiFi.localIP().toString();
-      response["rssi"] = WiFi.RSSI();
+      response["ip_address"] = getNetworkIP();
+      response["rssi"] = getNetworkRSSI();
     } else {
       response["message"] = "WiFi reconnection failed";
-      response["status_code"] = WiFi.status();
+      response["status_code"] = getNetworkStatusCode();
     }
     
     String responseStr;
@@ -1051,13 +1468,94 @@ void handleFileUpload() {
   }
 }
 
+void handleFirmwareUpload() {
+  HTTPUpload& upload = server.upload();
+
+  if (upload.status == UPLOAD_FILE_START) {
+    firmwareUpdateReadyToReboot = false;
+    firmwareUpdateMessage = "";
+    Serial.printf("Firmware upload start: %s\n", upload.filename.c_str());
+
+    if (!upload.filename.endsWith(".bin")) {
+      firmwareUpdateMessage = "Only .bin firmware files are supported";
+      return;
+    }
+
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      firmwareUpdateMessage = Update.errorString();
+      return;
+    }
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (firmwareUpdateMessage.length() > 0) {
+      return;
+    }
+
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      firmwareUpdateMessage = Update.errorString();
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (firmwareUpdateMessage.length() > 0) {
+      return;
+    }
+
+    if (Update.end(true)) {
+      firmwareUpdateReadyToReboot = true;
+      firmwareUpdateMessage = "Firmware update completed";
+    } else {
+      firmwareUpdateMessage = Update.errorString();
+    }
+  }
+}
+
+void handleFilesystemUpload() {
+  HTTPUpload& upload = server.upload();
+
+  if (upload.status == UPLOAD_FILE_START) {
+    filesystemUpdateReadyToReboot = false;
+    filesystemUpdateMessage = "";
+    Serial.printf("Filesystem upload start: %s\n", upload.filename.c_str());
+
+    if (!upload.filename.endsWith(".bin")) {
+      filesystemUpdateMessage = "Only .bin filesystem image files are supported";
+      return;
+    }
+
+    // Unmount filesystem before writing the filesystem partition.
+    LittleFS.end();
+
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_SPIFFS)) {
+      filesystemUpdateMessage = Update.errorString();
+      return;
+    }
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (filesystemUpdateMessage.length() > 0) {
+      return;
+    }
+
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      filesystemUpdateMessage = Update.errorString();
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (filesystemUpdateMessage.length() > 0) {
+      return;
+    }
+
+    if (Update.end(true)) {
+      filesystemUpdateReadyToReboot = true;
+      filesystemUpdateMessage = "Filesystem update completed";
+    } else {
+      filesystemUpdateMessage = Update.errorString();
+    }
+  }
+}
+
 void loop() {
   server.handleClient();
   ArduinoOTA.handle();
   
   // WiFi auto-reconnect monitoring (non-blocking)
-  // Only attempt reconnect if STA is enabled AND has a valid SSID configured
-  if (wifi_sta_enabled && sta_ssid.length() > 0 && millis() - lastWiFiCheck > WIFI_CHECK_INTERVAL) {
+  // Only attempt reconnect if STA is enabled AND has a valid SSID configured and Ethernet is not active
+  if (!ethernetActive && wifi_sta_enabled && sta_ssid.length() > 0 && millis() - lastWiFiCheck > WIFI_CHECK_INTERVAL) {
     lastWiFiCheck = millis();
     
     if (WiFi.status() != WL_CONNECTED) {
@@ -1072,6 +1570,33 @@ void loop() {
   
   // PLC heartbeat and monitoring
   // plc.heartbeat();
+
+  if (!plc.isConnected()) {
+    unsigned long now = millis();
+
+    if (plcStartupWaitingForClient) {
+      WiFiClient client = server.client();
+      if (client) {
+        plcStartupWaitingForClient = false;
+        plcStartupRetryActive = true;
+        plcStartupRetryDeadline = millis() + PLC_STARTUP_RETRY_WINDOW;
+        plcStartupRetryLastAttempt = 0;
+        Serial.println("Web client connected; starting PLC auto-connect retries...");
+      }
+    }
+
+    if (plcStartupRetryActive && now < plcStartupRetryDeadline &&
+        now - plcStartupRetryLastAttempt > PLC_STARTUP_RETRY_INTERVAL) {
+      plcStartupRetryLastAttempt = now;
+      Serial.println("Attempting PLC startup auto-connect...");
+      plc.autoConnect();
+    } else if (!plcStartupWaitingForClient && !plcStartupRetryActive &&
+               now - lastAutoConnectAttempt > AUTO_CONNECT_RETRY_INTERVAL) {
+      lastAutoConnectAttempt = now;
+      Serial.println("Attempting PLC auto-reconnect...");
+      plc.autoConnect();
+    }
+  }
   
   // Status LED indication
   if (plc.isConnected()) {

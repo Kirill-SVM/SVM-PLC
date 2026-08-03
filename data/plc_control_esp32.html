@@ -1655,192 +1655,6 @@
             color: #0056b3;
         }
 
-        /* AI Action Generator styles */
-        .ai-generator-container {
-            padding: 20px;
-            background: #f8f9fa;
-            border-radius: 8px;
-        }
-
-        .ai-generator-header {
-            margin-bottom: 20px;
-            text-align: center;
-        }
-
-        .ai-generator-form {
-            max-width: 800px;
-            margin: 0 auto;
-            background: white;
-            padding: 25px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        }
-
-        .ai-service-selector {
-            margin-bottom: 20px;
-        }
-
-        .ai-service-selector label {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: bold;
-            color: #495057;
-        }
-
-        .ai-service-selector select {
-            width: 100%;
-            padding: 10px;
-            border: 1px solid #ced4da;
-            border-radius: 4px;
-            font-size: 14px;
-        }
-
-        .ai-input-section {
-            margin-bottom: 20px;
-        }
-
-        .ai-input-section label {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: bold;
-            color: #495057;
-        }
-
-        .ai-description-input {
-            width: 100%;
-            min-height: 120px;
-            padding: 12px;
-            border: 1px solid #ced4da;
-            border-radius: 4px;
-            font-size: 14px;
-            font-family: Arial, sans-serif;
-            resize: vertical;
-        }
-
-        .ai-generate-btn {
-            background: linear-gradient(45deg, #007bff, #0056b3);
-            color: white;
-            border: none;
-            padding: 12px 30px;
-            border-radius: 5px;
-            font-size: 16px;
-            font-weight: bold;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            width: 100%;
-        }
-
-        .ai-generate-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 8px rgba(0,123,255,0.3);
-        }
-
-        .ai-generate-btn:disabled {
-            background: #6c757d;
-            cursor: not-allowed;
-            transform: none;
-        }
-
-        .ai-output-section {
-            margin-top: 25px;
-            padding: 20px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            border: 1px solid #dee2e6;
-        }
-
-        .ai-output-code {
-            background: #2d3748;
-            color: #e2e8f0;
-            padding: 15px;
-            border-radius: 6px;
-            font-family: 'Courier New', monospace;
-            font-size: 12px;
-            white-space: pre-wrap;
-            max-height: 400px;
-            overflow-y: auto;
-            margin: 10px 0;
-        }
-
-        .ai-action-buttons {
-            display: flex;
-            gap: 10px;
-            margin-top: 15px;
-        }
-
-        .ai-buttons {
-            display: flex;
-            gap: 10px;
-            justify-content: center;
-        }
-
-        .ai-action-btn {
-            background: #28a745;
-            color: white;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 14px;
-            transition: background-color 0.3s;
-        }
-
-        .ai-action-btn:hover {
-            background: #218838;
-        }
-
-        .ai-save-btn {
-            background: #007bff;
-        }
-
-        .ai-save-btn:hover {
-            background: #0056b3;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        .ai-settings-btn {
-            background: #6c757d;
-            color: white;
-            border: none;
-            padding: 8px 12px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 14px;
-            transition: background-color 0.3s;
-        }
-
-        .ai-settings-btn:hover {
-            background: #5a6268;
-        }
-
-        .ai-action-btn {
-            padding: 8px 16px;
-            border: 1px solid #dee2e6;
-            border-radius: 4px;
-            background: white;
-            cursor: pointer;
-            font-size: 14px;
-            transition: all 0.2s ease;
-        }
-
-        .ai-action-btn:hover {
-            background: #e9ecef;
-        }
-
-        .ai-save-btn {
-            background: #28a745;
-            color: white;
-            border-color: #28a745;
-        }
-
-        .ai-save-btn:hover {
-            background: #218838;
-        }
-
         .calibration-module {
             border: 2px solid #dee2e6;
             border-radius: 8px;
@@ -2536,13 +2350,13 @@
                 <div class="sub-tabs">
                     <div class="sub-tab active" onclick="showTab('modules')">Modules</div>
                     <div class="sub-tab" onclick="showTab('graph')">Graph</div>
-                    <!-- <div class="sub-tab" onclick="showTab('actions')">Actions</div> -->
-                    <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')" style="display: none;">Calibration</div>
+                    <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')">Calibration</div>
                     <div class="sub-tab" onclick="showTab('channels')">Channel List</div>
                     <div class="sub-tab" onclick="showTab('terminal')">Terminal</div>
                     <div class="sub-tab" onclick="showTab('simulator')">Simulator</div>
-                    <div class="sub-tab" onclick="showTab('wifi')">WiFi Config</div>
-                    <!-- <div class="sub-tab" onclick="showTab('ai-generator')">AI Action Generator</div> -->
+                    <div class="sub-tab" onclick="showTab('wifi')">WiFi/LAN</div>
+                    <div class="sub-tab" onclick="showTab('firmware-update')">Firmware Update</div>
+                    <div class="sub-tab" onclick="showTab('api-help')">API Help</div>
                 </div>
                 <!-- Modules Tab -->
                 <div id="modules-tab" class="sub-tab-content active">
@@ -2736,12 +2550,12 @@
                 </div>
             </div> <!-- End Simulator Tab -->
 
-            <!-- WiFi Configuration Tab -->
+            <!-- WiFi/LAN Configuration Tab -->
                 <div id="wifi-tab" class="sub-tab-content">
                 <div class="wifi-container">
                     <div class="wifi-header">
-                        <h3>📶 WiFi Configuration</h3>
-                        <p>Configure WiFi Access Point and Direct Connection settings. Changes require a restart to take effect.</p>
+                        <h3>📶 WiFi / LAN Configuration</h3>
+                        <p>Configure WiFi Access Point, direct WiFi connection, and Ethernet/LAN settings. Changes require a restart to take effect.</p>
                     </div>
                     
                     <!-- WiFi Status -->
@@ -2824,6 +2638,43 @@
                         </div>
                     </div>
 
+                    <!-- LAN Configuration -->
+                    <div class="wifi-config-section">
+                        <h4>Ethernet / LAN Settings</h4>
+                        <div class="wifi-toggle-row">
+                            <label class="toggle-label">Use DHCP</label>
+                            <label class="switch">
+                                <input type="checkbox" id="lanDhcpToggle" onchange="wifiConfig.toggleLanDhcp(this.checked)">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div id="lanStaticSettings" class="wifi-settings-panel">
+                            <div class="setting-row">
+                                <label>IP Address:</label>
+                                <input type="text" id="lanIpInput" placeholder="192.168.1.50" class="wifi-input">
+                            </div>
+                            <div class="setting-row">
+                                <label>Gateway:</label>
+                                <input type="text" id="lanGatewayInput" placeholder="192.168.1.1" class="wifi-input">
+                            </div>
+                            <div class="setting-row">
+                                <label>Subnet Mask:</label>
+                                <input type="text" id="lanSubnetInput" placeholder="255.255.255.0" class="wifi-input">
+                            </div>
+                            <div class="setting-row">
+                                <label>DNS 1:</label>
+                                <input type="text" id="lanDns1Input" placeholder="8.8.8.8" class="wifi-input">
+                            </div>
+                            <div class="setting-row">
+                                <label>DNS 2:</label>
+                                <input type="text" id="lanDns2Input" placeholder="8.8.4.4" class="wifi-input">
+                            </div>
+                            <div class="setting-row">
+                                <button class="btn-primary" onclick="wifiConfig.saveLanSettings()">Save LAN Settings</button>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Action Buttons -->
                     <div class="wifi-actions">
                         <button class="btn-success" onclick="wifiConfig.saveAllSettings()">💾 Save All Settings</button>
@@ -2835,71 +2686,67 @@
                         <h4>ℹ️ Information</h4>
                         <ul>
                             <li><strong>AP Mode:</strong> Creates a WiFi network that you can connect to directly</li>
-                            <li><strong>Direct Mode:</strong> Connects the ESP32 to your existing WiFi network</li>
-                            <li><strong>Both modes:</strong> Can be enabled simultaneously for maximum flexibility</li>
-                            <li><strong>Password requirements:</strong> Minimum 8 characters for security</li>
+                            <li><strong>Direct Mode:</strong> Connects the SVM-PLC to your existing WiFi network</li>
+                            <li><strong>LAN Mode:</strong> Uses Ethernet and optional static IP settings when DHCP is disabled</li>
+                            <li><strong>Both WiFi modes:</strong> Can be enabled simultaneously for maximum flexibility</li>
                             <li><strong>Changes:</strong> Require a restart to take effect</li>
                         </ul>
                     </div>
                 </div>
             </div> <!-- End WiFi Tab -->
 
-            <!-- AI Action Generator Tab -->
-            <div id="ai-generator-tab" class="sub-tab-content">
-
-                <div class="ai-generator-container">
-                    <div class="ai-generator-header">
-                        <h3>🤖 AI Action Generator</h3>
-                        <p>Generate custom action plugins using AI. Describe what you want your plugin to do, and AI will create the code for you.</p>
+            <!-- Firmware Update Tab -->
+            <div id="firmware-update-tab" class="sub-tab-content">
+                <div class="wifi-container">
+                    <div class="wifi-header">
+                        <h3>⬆️ Firmware Update</h3>
+                        <p>Select a compiled SVM-PLC image .bin file to upload it directly to the device. The unit will reboot after a successful update.</p>
                     </div>
-                    
-                    <div class="ai-generator-form">
-                        <div class="ai-service-selector">
-                            <label for="ai-service">AI Service:</label>
-                            <div style="display: flex; gap: 10px; align-items: center;">
-                                <select id="ai-service" style="flex: 1;">
-                                    <option value="copilot" selected>GitHub Copilot</option>
-                                    <option value="openai">ChatGPT (OpenAI)</option>
-                                    <option value="claude">Claude (Anthropic)</option>
-                                    <option value="lumo">Lumo AI</option>
-                                    <option value="local">Local AI Model</option>
-                                </select>
-                                <button onclick="showAPIKeySettings()" class="ai-settings-btn" title="Manage API Keys">
-                                    ⚙️
-                                </button>
-                            </div>
-                        </div>
+                    <div class="wifi-info">
+                        <h4>Upload Firmware</h4>
+                        <input type="file" id="firmwareFileInput" accept=".bin" style="margin-bottom: 10px;">
+                        <button onclick="uploadFirmware()" class="btn-primary">Upload Firmware</button>
+                        <div id="firmwareUpdateStatus" style="margin-top: 12px; font-weight: bold;">No firmware selected.</div>
+                        <p style="font-size: 13px; color: #666; margin-top: 8px;">Use a PlatformIO build output .bin file for the current target.</p>
+                    </div>
+                    <div class="wifi-info" style="margin-top: 16px;">
+                        <h4>Upload Filesystem (LittleFS)</h4>
+                        <input type="file" id="filesystemFileInput" accept=".bin" style="margin-bottom: 10px;">
+                        <button onclick="uploadFilesystem()" class="btn-primary">Upload Filesystem</button>
+                        <div id="filesystemUpdateStatus" style="margin-top: 12px; font-weight: bold;">No filesystem image selected.</div>
+                        <p style="font-size: 13px; color: #666; margin-top: 8px;">Use the PlatformIO littlefs.bin image generated from the data folder.</p>
+                    </div>
+                </div>
+            </div>
 
-                        <div class="ai-input-section">
-                            <label for="action-description">Describe your action plugin:</label>
-                            <textarea id="action-description" class="ai-description-input" 
-                                placeholder="Example: Create a plugin that monitors digital input 3 and when it becomes active, it should blink digital output 5 three times with 500ms intervals between each blink. The plugin should have a start/stop button and show the current status.
-
-Be specific about:
-- Which inputs/outputs to monitor or control
-- What actions should be triggered
-- Timing requirements (delays, intervals)
-- User interface elements needed
-- Any special conditions or logic"></textarea>
-                        </div>
-
-                        <div id="loading-indicator" style="display: none; text-align: center; padding: 20px;">
-                            <div style="display: inline-block; animation: spin 1s linear infinite; font-size: 24px;">🤖</div>
-                            <p>Generating action plugin...</p>
-                        </div>
-
-                        <button id="aiGenerateBtn" class="ai-generate-btn" onclick="generateActionPlugin()">
-                            🤖 Generate Action Plugin
-                        </button>
-
-                        <div id="generated-code" class="ai-output-section">
-                        </div>
-                        
-                        <div class="ai-buttons" style="display: none; margin-top: 15px; text-align: center;">
-                            <button class="ai-action-btn" onclick="copyGeneratedCode()">📋 Copy Code</button>
-                            <button class="ai-action-btn" onclick="previewPlugin()">👁️ Preview</button>
-                            <button class="ai-action-btn ai-save-btn" onclick="saveGeneratedPlugin()">💾 Save Plugin</button>
-                        </div>
+            <!-- API Help Tab -->
+            <div id="api-help-tab" class="sub-tab-content">
+                <div class="wifi-container">
+                    <div class="wifi-header">
+                        <h3>📚 API Help</h3>
+                        <p>Use these HTTP endpoints to monitor or control the PLC and network settings from other tools or scripts.</p>
+                    </div>
+                    <div class="wifi-info">
+                        <h4>Available Endpoints</h4>
+                        <ul>
+                            <li><strong>GET /api/info</strong> – Returns board information and current status.</li>
+                            <li><strong>GET /api/status</strong> – Returns the current PLC status and connection state.</li>
+                            <li><strong>GET /api/plc/data</strong> – Returns the latest PLC data payload and parsed response lines.</li>
+                            <li><strong>POST /api/connect</strong> – Connects the PLC client.</li>
+                            <li><strong>POST /api/disconnect</strong> – Disconnects from the PLC.</li>
+                            <li><strong>POST /api/command</strong> – Sends a PLC command payload.</li>
+                            <li><strong>GET /api/lan/config</strong> and <strong>POST /api/lan/config</strong> – Read or update LAN settings.</li>
+                            <li><strong>GET /api/wifi/config</strong> and <strong>POST /api/wifi/config</strong> – Read or update WiFi settings.</li>
+                            <li><strong>POST /api/wifi/reset</strong> – Reset AP defaults.</li>
+                            <li><strong>POST /api/wifi/reconnect</strong> – Attempt to reconnect the station to WiFi.</li>
+                            <li><strong>POST /api/restart</strong> – Restarts the SVM-PLC device.</li>
+                            <li><strong>POST /api/filesystem/update</strong> – Upload a LittleFS image (.bin) and reboot.</li>
+                        </ul>
+                        <h4>Example curl Commands</h4>
+                        <pre style="background: #f8f9fa; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px;">curl http://192.168.1.145/api/info
+curl http://192.168.1.145/api/status
+curl http://192.168.1.145/api/plc/data
+curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json" -d '{"command":"*IDN?"}'</pre>
                     </div>
                 </div>
             </div>
@@ -3002,12 +2849,35 @@ Be specific about:
     </div>
 
     <script>
+        function getStoredViewPreference() {
+            try {
+                const storedValue = localStorage.getItem('webplc-view-mode');
+                return storedValue === 'config' ? 'config' : 'hmi';
+            } catch (error) {
+                console.warn('Failed to read saved view preference:', error);
+                return 'hmi';
+            }
+        }
+
+        function setStoredViewPreference(mode) {
+            try {
+                localStorage.setItem('webplc-view-mode', mode);
+            } catch (error) {
+                console.warn('Failed to save view preference:', error);
+            }
+        }
+
         function toggleView() {
             const viewToggle = document.getElementById('viewToggleSwitch');
             const hmiView = document.getElementById('hmi-view');
             const configView = document.getElementById('configuration-view');
-            
-            if (viewToggle && viewToggle.checked) {
+            const isHmiMode = viewToggle ? viewToggle.checked : (getStoredViewPreference() === 'hmi');
+
+            if (viewToggle) {
+                viewToggle.checked = isHmiMode;
+            }
+
+            if (isHmiMode) {
                 // Show HMI
                 if (hmiView) hmiView.classList.add('active');
                 if (configView) configView.classList.remove('active');
@@ -3024,13 +2894,16 @@ Be specific about:
                 if (hmiView) hmiView.classList.remove('active');
                 if (configView) configView.classList.add('active');
             }
+
+            setStoredViewPreference(isHmiMode ? 'hmi' : 'config');
         }
 
         function setupViewToggle() {
             const viewToggle = document.getElementById('viewToggleSwitch');
             if (viewToggle) {
+                const savedMode = getStoredViewPreference();
+                viewToggle.checked = savedMode === 'hmi';
                 viewToggle.addEventListener('change', toggleView);
-                // Initialize with HMI view (checked = true)
                 toggleView();
             }
         }
@@ -3178,13 +3051,27 @@ Be specific about:
                 plcController.initializeGraph();
             }
             
-            // Load WiFi configuration when switching to wifi tab
+            // Load WiFi/LAN configuration when switching to the network tab
             if (tabId === 'wifi') {
                 wifiConfig.loadConfig();
+                wifiConfig.loadLanConfig();
             }
         }
 
         // Toast Notification System
+        async function parseJsonResponse(response) {
+            const text = await response.text();
+            if (!text) {
+                return { success: false, message: `Request failed with status ${response.status}` };
+            }
+
+            try {
+                return JSON.parse(text);
+            } catch (error) {
+                return { success: false, message: text };
+            }
+        }
+
         function showToast(message, type = 'info', title = '', duration = 5000) {
             const container = document.getElementById('toastContainer');
             const toast = document.createElement('div');
@@ -3225,11 +3112,12 @@ Be specific about:
         // WiFi Configuration Manager
         const wifiConfig = {
             currentConfig: null,
+            currentLanConfig: null,
             
             async loadConfig() {
                 try {
                     const response = await fetch('/api/wifi/config');
-                    const data = await response.json();
+                    const data = await parseJsonResponse(response);
                     
                     if (data.success) {
                         this.currentConfig = data;
@@ -3289,6 +3177,36 @@ Be specific about:
                     }
                 }
             },
+
+            async loadLanConfig() {
+                try {
+                    const response = await fetch('/api/lan/config');
+                    const data = await parseJsonResponse(response);
+                    
+                    if (data.success) {
+                        this.currentLanConfig = data;
+                        this.updateLanUI();
+                    }
+                } catch (error) {
+                    console.error('Error loading LAN config:', error);
+                }
+            },
+
+            updateLanUI() {
+                if (!this.currentLanConfig) return;
+
+                document.getElementById('lanDhcpToggle').checked = this.currentLanConfig.dhcp_enabled;
+                document.getElementById('lanIpInput').value = this.currentLanConfig.ip || '';
+                document.getElementById('lanGatewayInput').value = this.currentLanConfig.gateway || '';
+                document.getElementById('lanSubnetInput').value = this.currentLanConfig.subnet || '';
+                document.getElementById('lanDns1Input').value = this.currentLanConfig.dns1 || '';
+                document.getElementById('lanDns2Input').value = this.currentLanConfig.dns2 || '';
+                this.toggleSettingsPanel('lanStaticSettings', !this.currentLanConfig.dhcp_enabled);
+            },
+
+            toggleLanDhcp(enabled) {
+                this.toggleSettingsPanel('lanStaticSettings', !enabled);
+            },
             
             toggleAPMode(enabled) {
                 this.currentConfig.ap_enabled = enabled;
@@ -3309,6 +3227,34 @@ Be specific about:
                 }
             },
             
+            async saveLanSettings() {
+                const payload = {
+                    dhcp_enabled: document.getElementById('lanDhcpToggle').checked,
+                    ip: document.getElementById('lanIpInput').value.trim(),
+                    gateway: document.getElementById('lanGatewayInput').value.trim(),
+                    subnet: document.getElementById('lanSubnetInput').value.trim(),
+                    dns1: document.getElementById('lanDns1Input').value.trim(),
+                    dns2: document.getElementById('lanDns2Input').value.trim()
+                };
+
+                try {
+                    const response = await fetch('/api/lan/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await parseJsonResponse(response);
+
+                    if (data.success) {
+                        showToast('LAN settings saved. Restart required to apply.', 'warning', 'LAN Settings Saved');
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                } catch (error) {
+                    showToast(error.message, 'error', 'Error Saving LAN Settings');
+                }
+            },
+
             async changeAPPassword() {
                 const password = document.getElementById('apPasswordInput').value;
                 
@@ -3329,7 +3275,7 @@ Be specific about:
                     const data = await response.json();
                     
                     if (data.success) {
-                        showToast('Changes will take effect after restart.', 'success', 'AP Password Updated');
+                        showToast('Changes will take effect after restart.', 'warning', 'AP Password Updated');
                         // Keep password in field
                     } else {
                         showToast(data.message, 'error');
@@ -3352,7 +3298,7 @@ Be specific about:
                     const data = await response.json();
                     
                     if (data.success) {
-                        showToast('Please restart to apply changes.', 'success', 'WiFi Settings Reset');
+                        showToast('Please restart to apply changes.', 'warning', 'WiFi Settings Reset');
                         await this.loadConfig();
                     } else {
                         showToast(data.message, 'error');
@@ -3394,14 +3340,14 @@ Be specific about:
                     const data = await response.json();
                     
                     if (data.success) {
-                        showToast('Changes will take effect after restart.', 'success', 'Settings Saved');
+                        showToast('Changes will take effect after restart.', 'warning', 'Settings Saved');
                         // Keep password in field for potential testing
                     } else {
                         showToast(data.message, 'error');
                     }
                 } catch (error) {
                     console.error('WiFi config save error:', error);
-                    let errorMsg = 'Cannot connect to ESP32. ';
+                    let errorMsg = 'Cannot connect to SVM-PLC. ';
                     if (error.message === 'Failed to fetch') {
                         errorMsg += 'The server may have rebooted or is unreachable. Try refreshing the page or check your connection.';
                     } else {
@@ -3416,6 +3362,14 @@ Be specific about:
                 const staEnabled = document.getElementById('directModeToggle').checked;
                 const staSSID = document.getElementById('staSSIDInput').value;
                 const staPassword = document.getElementById('staPasswordInput').value;
+                const lanPayload = {
+                    dhcp_enabled: document.getElementById('lanDhcpToggle').checked,
+                    ip: document.getElementById('lanIpInput').value.trim(),
+                    gateway: document.getElementById('lanGatewayInput').value.trim(),
+                    subnet: document.getElementById('lanSubnetInput').value.trim(),
+                    dns1: document.getElementById('lanDns1Input').value.trim(),
+                    dns2: document.getElementById('lanDns2Input').value.trim()
+                };
                 
                 try {
                     const payload = {
@@ -3423,27 +3377,35 @@ Be specific about:
                         sta_enabled: staEnabled
                     };
                     
-                    // Always include SSID
-                    payload.sta_ssid = staSSID;
+                    // Only include SSID when the user provided one, to preserve existing settings
+                    if (staSSID.trim() !== '') {
+                        payload.sta_ssid = staSSID;
+                    }
                     
                     // Only include password if it's not empty (to preserve existing password)
                     if (staPassword.trim() !== '') {
                         payload.sta_password = staPassword;
                     }
                     
-                    const response = await fetch('/api/wifi/config', {
+                    const wifiResponse = await fetch('/api/wifi/config', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(payload)
                     });
+                    const wifiData = await parseJsonResponse(wifiResponse);
+
+                    const lanResponse = await fetch('/api/lan/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(lanPayload)
+                    });
+                    const lanData = await parseJsonResponse(lanResponse);
                     
-                    const data = await response.json();
-                    
-                    if (data.success) {
-                        showToast('Please restart to apply changes.', 'success', 'All Settings Saved');
+                    if (wifiData.success && lanData.success) {
+                        showToast('Please restart to apply changes.', 'warning', 'All Settings Saved');
                         // Keep password in field for potential testing
                     } else {
-                        showToast(data.message, 'error');
+                        showToast((wifiData.message || lanData.message || 'Unable to save settings'), 'error');
                     }
                 } catch (error) {
                     showToast(error.message, 'error', 'Error Saving Settings');
@@ -3510,12 +3472,12 @@ Be specific about:
             },
             
             async restartESP32() {
-                if (!confirm('Restart the ESP32 to apply WiFi changes? You may lose connection temporarily.')) {
+                if (!confirm('Restart the SVM-PLC to apply WiFi changes? You may lose connection temporarily.')) {
                     return;
                 }
                 
                 try {
-                    showToast('Please wait 10-15 seconds and reconnect if necessary.', 'info', 'ESP32 Restarting...', 8000);
+                    showToast('Please wait 10-15 seconds and reconnect if necessary.', 'info', 'SVM-PLC Restarting...', 8000);
                     
                     await fetch('/api/restart', {
                         method: 'POST'
@@ -3526,505 +3488,85 @@ Be specific about:
                         window.location.reload();
                     }, 15000);
                 } catch (error) {
-                    // Expected to fail as ESP32 is restarting
-                    console.log('ESP32 restarting...');
+                    // Expected to fail as SVM-PLC is restarting
+                    console.log('SVM-PLC restarting...');
                 }
             }
         };
 
-        // AI Action Generator Functions
-        async function generateActionPlugin() {
-            const serviceSelect = document.getElementById('ai-service');
-            const descriptionInput = document.getElementById('action-description');
-            const outputDiv = document.getElementById('generated-code');
-            const loadingDiv = document.getElementById('loading-indicator');
-            const buttonsDiv = document.querySelector('.ai-buttons');
-            
-            const service = serviceSelect.value;
-            const description = descriptionInput.value.trim();
-            
-            if (!description) {
-                alert('Please enter a description for the action plugin.');
+        async function uploadFirmware() {
+            const fileInput = document.getElementById('firmwareFileInput');
+            const statusEl = document.getElementById('firmwareUpdateStatus');
+
+            if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+                statusEl.textContent = 'Please select a .bin firmware file first.';
+                statusEl.style.color = '#dc3545';
                 return;
             }
-            
-            // Show loading indicator
-            loadingDiv.style.display = 'block';
-            buttonsDiv.style.display = 'none';
-            outputDiv.innerHTML = '';
-            
-            try {
-                const prompt = 'Create a JavaScript action plugin class for a PLC control system. The plugin should:\n\nDescription: ' + description + '\n\nRequirements:\n1. Create a class that extends a base Action class\n2. Include a constructor with name, description, and icon\n3. Implement an execute() method that performs the action\n4. Use the provided PLC controller methods: sendCommand(command), log(message), delay(ms)\n5. Return a complete, ready-to-use JavaScript file\n6. Use ES6 class syntax\n7. Include proper error handling\n\nExample structure:\nclass YourActionPlugin extends Action {\n    constructor() {\n        super("ActionName", "Action Description", "icon-name");\n    }\n    \n    async execute() {\n        try {\n            // Your implementation here\n            this.log("Action started");\n            await this.delay(1000);\n            // Use this.controller.sendCommand() for PLC commands\n            this.log("Action completed");\n        } catch (error) {\n            this.log("Error: " + error.message);\n        }\n    }\n}\n\nPlease provide only the JavaScript code, no explanations.';
 
-                let generatedCode = '';
-                
-                if (service === 'local') {
-                    // For local development, generate a basic template
-                    const className = description.replace(/[^a-zA-Z0-9]/g, '') + 'Action';
-                    generatedCode = 'class ' + className + ' extends Action {\n    constructor() {\n        super("' + description + '", "Generated action: ' + description + '", "fa-cog");\n    }\n    \n    async execute() {\n        try {\n            this.log("' + description + ' started");\n            \n            // TODO: Implement your action logic here\n            // Use this.controller.sendCommand("your_command") to send PLC commands\n            // Use await this.delay(1000) for delays\n            \n            await this.delay(1000);\n            this.log("' + description + ' completed");\n        } catch (error) {\n            this.log("Error in ' + description + ': " + error.message);\n        }\n    }\n}';
-                } else if (service === 'copilot') {
-                    // For GitHub Copilot, generate optimized template and show instructions
-                    generatedCode = await callAIService(service, prompt, description);
-                    
-                    // Show additional guidance for Copilot users
-                    setTimeout(() => {
-                        if (confirm('GitHub Copilot template generated!\n\nFor best results:\n1. Copy this code to VS Code\n2. Make sure GitHub Copilot extension is enabled\n3. Use detailed comments to guide Copilot\n4. Press Tab to accept suggestions\n\nWould you like to see tips for using Copilot effectively?')) {
-                            alert('GitHub Copilot Tips:\n\n• Write descriptive comments before code blocks\n• Use function names that describe the action\n• Break complex tasks into smaller steps\n• Use existing patterns from the codebase\n• Try different comment phrasings if suggestions aren\'t helpful\n• Use Ctrl+Enter to see multiple suggestions\n\nExample comment:\n// Send command to turn on pump motor for 5 seconds');
-                        }
-                    }, 500);
-                } else {
-                    // For actual AI services, call the API
-                    generatedCode = await callAIService(service, prompt, description);
-                }
-                
-                // Display the generated code
-                outputDiv.innerHTML = '<pre><code class="language-javascript">' + escapeHtml(generatedCode) + '</code></pre>';
-                
-                // Store generated code for copying/saving
-                window.lastGeneratedCode = generatedCode;
-                
-            } catch (error) {
-                outputDiv.innerHTML = '<div class="error">Error generating code: ' + error.message + '</div>';
-            } finally {
-                // Hide loading indicator and show buttons
-                loadingDiv.style.display = 'none';
-                buttonsDiv.style.display = 'flex';
+            const file = fileInput.files[0];
+            if (!file.name.toLowerCase().endsWith('.bin')) {
+                statusEl.textContent = 'Please select a .bin firmware file.';
+                statusEl.style.color = '#dc3545';
+                return;
             }
-        }
 
-        function copyGeneratedCode() {
-            if (window.lastGeneratedCode) {
-                navigator.clipboard.writeText(window.lastGeneratedCode).then(function() {
-                    // Show temporary success message
-                    const button = event.target;
-                    const originalText = button.textContent;
-                    button.textContent = 'Copied!';
-                    button.style.backgroundColor = '#28a745';
-                    setTimeout(function() {
-                        button.textContent = originalText;
-                        button.style.backgroundColor = '';
-                    }, 2000);
+            statusEl.textContent = 'Uploading firmware...';
+            statusEl.style.color = '#007bff';
+
+            try {
+                const response = await fetch('/api/firmware/update', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream'
+                    },
+                    body: file
                 });
+
+                const data = await response.json().catch(() => ({ success: false, message: 'Invalid response from device' }));
+                statusEl.textContent = data.message || 'Upload finished.';
+                statusEl.style.color = data.success ? '#28a745' : '#dc3545';
+            } catch (error) {
+                statusEl.textContent = 'Upload failed: ' + error.message;
+                statusEl.style.color = '#dc3545';
             }
         }
 
-        function previewPlugin() {
-            if (!window.lastGeneratedCode) {
-                alert('No generated code to preview');
+        async function uploadFilesystem() {
+            const fileInput = document.getElementById('filesystemFileInput');
+            const statusEl = document.getElementById('filesystemUpdateStatus');
+
+            if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+                statusEl.textContent = 'Please select a .bin filesystem image first.';
+                statusEl.style.color = '#dc3545';
                 return;
             }
-            
-            try {
-                const previewWindow = window.open('about:blank', '_blank', 'width=800,height=600,scrollbars=yes,resizable=yes');
-                
-                if (!previewWindow) {
-                    alert('Popup blocked! Please allow popups for this site and try again.');
-                    return;
-                }
-                
-                // Create document structure using pure DOM manipulation - no HTML strings
-                setTimeout(function() {
-                    const doc = previewWindow.document;
-                    
-                    // Clear any existing content
-                    doc.open();
-                    doc.close();
-                    
-                    // Create elements using DOM methods only
-                    const html = doc.createElement('html');
-                    const head = doc.createElement('head');
-                    const body = doc.createElement('body');
-                    
-                    // Title
-                    const title = doc.createElement('title');
-                    title.textContent = 'Action Plugin Preview';
-                    head.appendChild(title);
-                    
-                    // Meta charset
-                    const meta = doc.createElement('meta');
-                    meta.setAttribute('charset', 'UTF-8');
-                    head.appendChild(meta);
-                    
-                    // Styles
-                    const style = doc.createElement('style');
-                    style.textContent = 'body{font-family:Consolas,Monaco,monospace;background:#1a1a1a;color:#00ff00;margin:20px}h2{color:#00ff00;border-bottom:2px solid #00ff00;padding-bottom:10px}pre{background:#2a2a2a;padding:20px;border-radius:5px;overflow:auto;border:1px solid #00ff00}code{color:#00ff00;font-family:Consolas,Monaco,monospace;white-space:pre-wrap}.header{text-align:center;margin-bottom:20px}';
-                    head.appendChild(style);
-                    
-                    // Header div
-                    const headerDiv = doc.createElement('div');
-                    headerDiv.className = 'header';
-                    const h2 = doc.createElement('h2');
-                    h2.textContent = 'Generated Action Plugin Preview';
-                    headerDiv.appendChild(h2);
-                    body.appendChild(headerDiv);
-                    
-                    // Code container
-                    const pre = doc.createElement('pre');
-                    const code = doc.createElement('code');
-                    code.textContent = window.lastGeneratedCode;
-                    pre.appendChild(code);
-                    body.appendChild(pre);
-                    
-                    // Assemble document
-                    html.appendChild(head);
-                    html.appendChild(body);
-                    doc.documentElement.replaceWith(html);
-                    
-                    previewWindow.focus();
-                }, 100);
-                
-            } catch (error) {
-                console.error('Preview error:', error);
-                alert('Error opening preview window: ' + error.message);
-            }
-        }
 
-        async function saveGeneratedPlugin() {
-            if (!window.lastGeneratedCode) {
-                alert('No generated code to save');
+            const file = fileInput.files[0];
+            if (!file.name.toLowerCase().endsWith('.bin')) {
+                statusEl.textContent = 'Please select a .bin filesystem image file.';
+                statusEl.style.color = '#dc3545';
                 return;
             }
-            
-            const description = document.getElementById('action-description').value.trim();
-            const className = description.replace(/[^a-zA-Z0-9]/g, '') + 'Action';
-            const filename = className.toLowerCase() + '.js';
-            
+
+            statusEl.textContent = 'Uploading filesystem image...';
+            statusEl.style.color = '#007bff';
+
             try {
-                // Create a blob with the generated code
-                const blob = new Blob([window.lastGeneratedCode], { type: 'text/javascript' });
-                const url = URL.createObjectURL(blob);
-                
-                // Create a temporary download link
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                
-                // Log success
-                if (plcController) {
-                    plcController.log('Action plugin saved as ' + filename);
-                }
-                
-                // Show success message
-                const button = event.target;
-                const originalText = button.textContent;
-                button.textContent = 'Saved!';
-                button.style.backgroundColor = '#28a745';
-                setTimeout(function() {
-                    button.textContent = originalText;
-                    button.style.backgroundColor = '';
-                }, 2000);
-                
+                const response = await fetch('/api/filesystem/update', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream'
+                    },
+                    body: file
+                });
+
+                const data = await response.json().catch(() => ({ success: false, message: 'Invalid response from device' }));
+                statusEl.textContent = data.message || 'Upload finished.';
+                statusEl.style.color = data.success ? '#28a745' : '#dc3545';
             } catch (error) {
-                alert('Error saving plugin: ' + error.message);
-            }
-        }
-
-        function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-
-        // AI Service API Functions
-        async function callAIService(service, prompt, description) {
-            try {
-                switch (service) {
-                    case 'copilot':
-                        return await callGitHubCopilot(prompt, description);
-                    case 'openai':
-                        return await callOpenAI(prompt, description);
-                    case 'claude':
-                        return await callClaude(prompt, description);
-                    case 'lumo':
-                        return await callLumo(prompt, description);
-                    default:
-                        throw new Error('Unknown AI service: ' + service);
-                }
-            } catch (error) {
-                console.error('AI Service Error:', error);
-                return generateErrorTemplate(service, description, error.message);
-            }
-        }
-
-        async function callOpenAI(prompt, description) {
-            const apiKey = localStorage.getItem('openai_api_key');
-            if (!apiKey) {
-                const userKey = prompt('Please enter your OpenAI API key:\n(It will be stored locally in your browser)');
-                if (!userKey) {
-                    throw new Error('OpenAI API key is required');
-                }
-                localStorage.setItem('openai_api_key', userKey);
-                return callOpenAI(prompt, description); // Retry with the new key
-            }
-
-            const response = await fetch('https://api.openai.com/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + apiKey
-                },
-                body: JSON.stringify({
-                    model: 'gpt-3.5-turbo',
-                    messages: [
-                        {
-                            role: 'system',
-                            content: 'You are a JavaScript code generator for PLC control systems. Generate only clean JavaScript code without explanations, markdown formatting, or code blocks.'
-                        },
-                        {
-                            role: 'user',
-                            content: prompt
-                        }
-                    ],
-                    max_tokens: 1500,
-                    temperature: 0.7
-                })
-            });
-
-            if (!response.ok) {
-                const error = await response.json();
-                if (response.status === 401) {
-                    localStorage.removeItem('openai_api_key');
-                    throw new Error('Invalid OpenAI API key. Please check your key and try again.');
-                }
-                throw new Error('OpenAI API error: ' + (error.error?.message || response.statusText));
-            }
-
-            const data = await response.json();
-            let generatedCode = data.choices[0]?.message?.content?.trim();
-            
-            if (!generatedCode) {
-                throw new Error('No code generated by OpenAI');
-            }
-
-            // Clean up the response - remove markdown code blocks if present
-            generatedCode = generatedCode.replace(/```(?:javascript|js)?\n?/g, '').replace(/```\n?/g, '');
-            
-            return generatedCode;
-        }
-
-        async function callClaude(prompt, description) {
-            const apiKey = localStorage.getItem('claude_api_key');
-            if (!apiKey) {
-                const userKey = prompt('Please enter your Anthropic Claude API key:\n(It will be stored locally in your browser)');
-                if (!userKey) {
-                    throw new Error('Claude API key is required');
-                }
-                localStorage.setItem('claude_api_key', userKey);
-                return callClaude(prompt, description); // Retry with the new key
-            }
-
-            const response = await fetch('https://api.anthropic.com/v1/messages', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': apiKey,
-                    'anthropic-version': '2023-06-01'
-                },
-                body: JSON.stringify({
-                    model: 'claude-3-haiku-20240307',
-                    max_tokens: 1500,
-                    messages: [
-                        {
-                            role: 'user',
-                            content: 'You are a JavaScript code generator for PLC control systems. Generate only clean JavaScript code without explanations, markdown formatting, or code blocks.\n\n' + prompt
-                        }
-                    ]
-                })
-            });
-
-            if (!response.ok) {
-                const error = await response.json();
-                if (response.status === 401) {
-                    localStorage.removeItem('claude_api_key');
-                    throw new Error('Invalid Claude API key. Please check your key and try again.');
-                }
-                throw new Error('Claude API error: ' + (error.error?.message || response.statusText));
-            }
-
-            const data = await response.json();
-            let generatedCode = data.content[0]?.text?.trim();
-            
-            if (!generatedCode) {
-                throw new Error('No code generated by Claude');
-            }
-
-            // Clean up the response - remove markdown code blocks if present
-            generatedCode = generatedCode.replace(/```(?:javascript|js)?\n?/g, '').replace(/```\n?/g, '');
-            
-            return generatedCode;
-        }
-
-        async function callGitHubCopilot(prompt, description) {
-            // GitHub Copilot doesn't have a direct API, so we generate a Copilot-style template
-            // that users can copy to VS Code where Copilot can help complete it
-            
-            const className = description.replace(/[^a-zA-Z0-9]/g, '') + 'Action';
-            
-            // Generate a comprehensive template with Copilot-style comments
-            const copilotTemplate = `// GitHub Copilot Assistant - Copy this to VS Code for AI completion
-// Description: ${description}
-// TODO: Use GitHub Copilot in VS Code to complete the implementation
-
-class ${className} extends Action {
-    constructor() {
-        super("${description}", "${description}", "fa-robot");
-    }
-    
-    async execute() {
-        try {
-            this.log("Starting ${description}");
-            
-            // GitHub Copilot will help you complete this implementation
-            // Describe what you want to do in comments, and Copilot will suggest code
-            
-            // TODO: Add your PLC action logic here
-            // Example patterns for Copilot to understand:
-            
-            // For digital outputs:
-            // await this.controller.sendCommand("set 0 5 1"); // Set DO5 to ON
-            
-            // For analog outputs:
-            // await this.controller.sendCommand("set 1 1 2500"); // Set AO1 to 2.5V
-            
-            // For reading inputs:
-            // const input = this.controller.getChannelValue(0, 4); // Read DI4
-            
-            // For delays:
-            // await this.delay(1000); // Wait 1 second
-            
-            // For sequences:
-            // Step 1: ${description.toLowerCase()} preparation
-            // Step 2: Execute main action
-            // Step 3: Verify completion
-            
-            this.log("${description} completed successfully");
-            
-        } catch (error) {
-            this.log("Error in ${description}: " + error.message);
-            throw error;
-        }
-    }
-}
-
-// Instructions for using with GitHub Copilot:
-// 1. Copy this code to VS Code
-// 2. Enable GitHub Copilot extension
-// 3. Place cursor after TODO comments
-// 4. Start typing your implementation - Copilot will suggest completions
-// 5. Use Tab to accept suggestions, Esc to reject
-// 6. Add specific comments about what you want to achieve for better suggestions`;
-
-            return copilotTemplate;
-        }
-
-        async function callLumo(prompt, description) {
-            // Lumo AI integration - this would need to be implemented based on their API
-            // For now, show a message that it's not yet implemented
-            throw new Error('Lumo AI integration is not yet implemented. Please contact the developer for API details.');
-        }
-
-        function generateErrorTemplate(service, description, errorMessage) {
-            const className = description.replace(/[^a-zA-Z0-9]/g, '') + 'Action';
-            return '// Error calling ' + service + ' AI service: ' + errorMessage + '\n' +
-                   '// Fallback template generated instead\n\n' +
-                   'class ' + className + ' extends Action {\n' +
-                   '    constructor() {\n' +
-                   '        super("' + description + '", "AI Generated: ' + description + '", "fa-exclamation-triangle");\n' +
-                   '    }\n' +
-                   '    \n' +
-                   '    async execute() {\n' +
-                   '        try {\n' +
-                   '            this.log("' + description + ' started (fallback template)");\n' +
-                   '            \n' +
-                   '            // TODO: AI service failed, implement manually\n' +
-                   '            // Error was: ' + errorMessage + '\n' +
-                   '            // Use this.controller.sendCommand("your_command") to send PLC commands\n' +
-                   '            // Use await this.delay(1000) for delays\n' +
-                   '            \n' +
-                   '            await this.delay(1000);\n' +
-                   '            this.log("' + description + ' completed");\n' +
-                   '        } catch (error) {\n' +
-                   '            this.log("Error in ' + description + ': " + error.message);\n' +
-                   '        }\n' +
-                   '    }\n' +
-                   '}';
-        }
-
-        // API Key Management
-        function showAPIKeySettings() {
-            const currentOpenAI = localStorage.getItem('openai_api_key') || '';
-            const currentClaude = localStorage.getItem('claude_api_key') || '';
-            
-            const settingsHTML = `
-                <div style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10000; display: flex; align-items: center; justify-content: center;">
-                    <div style="background: white; padding: 30px; border-radius: 10px; width: 500px; max-width: 90vw;">
-                        <h3 style="margin-top: 0; color: #333;">AI Service API Keys</h3>
-                        <p style="color: #666; font-size: 14px;">API keys are stored locally in your browser and never sent to our servers.</p>
-                        
-                        <div style="margin-bottom: 20px;">
-                            <label style="display: block; margin-bottom: 5px; font-weight: bold;">OpenAI API Key:</label>
-                            <input type="password" id="openai-key-input" value="${currentOpenAI}" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
-                            <small style="color: #666;">Get your key from: <a href="https://platform.openai.com/api-keys" target="_blank">OpenAI Platform</a></small>
-                        </div>
-                        
-                        <div style="margin-bottom: 20px;">
-                            <label style="display: block; margin-bottom: 5px; font-weight: bold;">Claude API Key:</label>
-                            <input type="password" id="claude-key-input" value="${currentClaude}" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
-                            <small style="color: #666;">Get your key from: <a href="https://console.anthropic.com/" target="_blank">Anthropic Console</a></small>
-                        </div>
-                        
-                        <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 30px;">
-                            <button onclick="closeAPIKeySettings()" style="padding: 8px 16px; border: 1px solid #ddd; background: #f8f9fa; border-radius: 4px; cursor: pointer;">Cancel</button>
-                            <button onclick="saveAPIKeys()" style="padding: 8px 16px; border: none; background: #007bff; color: white; border-radius: 4px; cursor: pointer;">Save Keys</button>
-                            <button onclick="clearAPIKeys()" style="padding: 8px 16px; border: 1px solid #dc3545; background: #dc3545; color: white; border-radius: 4px; cursor: pointer;">Clear All</button>
-                        </div>
-                    </div>
-                </div>
-            `;
-            
-            const modal = document.createElement('div');
-            modal.id = 'api-key-modal';
-            modal.innerHTML = settingsHTML;
-            document.body.appendChild(modal);
-        }
-
-        function saveAPIKeys() {
-            const openaiKey = document.getElementById('openai-key-input').value.trim();
-            const claudeKey = document.getElementById('claude-key-input').value.trim();
-            
-            if (openaiKey) {
-                localStorage.setItem('openai_api_key', openaiKey);
-            } else {
-                localStorage.removeItem('openai_api_key');
-            }
-            
-            if (claudeKey) {
-                localStorage.setItem('claude_api_key', claudeKey);
-            } else {
-                localStorage.removeItem('claude_api_key');
-            }
-            
-            alert('API keys saved successfully!');
-            closeAPIKeySettings();
-        }
-
-        function clearAPIKeys() {
-            if (confirm('Are you sure you want to clear all API keys?')) {
-                localStorage.removeItem('openai_api_key');
-                localStorage.removeItem('claude_api_key');
-                alert('All API keys cleared!');
-                closeAPIKeySettings();
-            }
-        }
-
-        function closeAPIKeySettings() {
-            const modal = document.getElementById('api-key-modal');
-            if (modal) {
-                modal.remove();
+                statusEl.textContent = 'Upload failed: ' + error.message;
+                statusEl.style.color = '#dc3545';
             }
         }
 
@@ -4035,6 +3577,7 @@ class ${className} extends Action {
                 this.isConnecting = false;
                 this.modules = [];
                 this.pollingInterval = null;
+                this.statusRefreshInterval = null;
                 this.pollingRate = 250; // milliseconds (250ms for faster response)
                 this.responseTimeout = 2000; // 2000ms timeout for HTTP requests
 
@@ -4327,6 +3870,8 @@ class ${className} extends Action {
                 window.addEventListener('beforeunload', () => this.cleanup());
                 window.addEventListener('unload', () => this.cleanup());
 
+                this.startStatusRefresh();
+
                 // Start action loading process (but don't wait for it in constructor)
                 this.initializeActionsAndPlugins();
             }
@@ -4436,7 +3981,7 @@ class ${className} extends Action {
                     this.isConnecting = true;
                     this.connectBtn.disabled = true;
 
-                    this.log('Connecting to PLC via ESP32...');
+                    this.log('Connecting to PLC via SVM-PLC...');
 
                     // Use HTTP API to connect
                     const response = await fetch('/api/connect', {
@@ -4454,8 +3999,7 @@ class ${className} extends Action {
                         throw new Error(result.message || 'Connection failed');
                     }
 
-                    this.isConnected = true;
-                    this.updateConnectionStatus(true);
+                    await this.refreshConnectionState();
                     this.log('Verbindung hergestellt');
 
                     // Clear simulator running state when real hardware connects
@@ -4532,6 +4076,11 @@ class ${className} extends Action {
                     this.pollingInterval = null;
                 }
 
+                if (this.statusRefreshInterval) {
+                    clearInterval(this.statusRefreshInterval);
+                    this.statusRefreshInterval = null;
+                }
+
                 // Stop random toggling if active
                 if (this.isRandomToggling) {
                     this.stopRandomToggle();
@@ -4539,6 +4088,38 @@ class ${className} extends Action {
 
                 // Stop communication monitoring
                 this.stopCommunicationMonitoring();
+            }
+
+            async refreshConnectionState() {
+                try {
+                    const response = await fetch('/api/status', { method: 'GET' });
+                    if (!response.ok) {
+                        throw new Error(`Status request failed: ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    const connected = Boolean(data.connected);
+                    const wasConnected = this.isConnected;
+                    this.isConnected = connected;
+                    this.updateConnectionStatus(connected, true);
+
+                    if (connected && !wasConnected) {
+                        this.log('PLC connected - refreshing modules...');
+                        await this.getPLCInfo();
+                        await this.getModuleList();
+                        this.startPolling();
+                    }
+
+                    if (connected) {
+                        this.lastCommunication = Date.now();
+                    }
+                    return connected;
+                } catch (error) {
+                    console.warn('Failed to refresh PLC connection state:', error);
+                    this.isConnected = false;
+                    this.updateConnectionStatus(false, false);
+                    return false;
+                }
             }
 
             updateConnectionStatus(connected, communicating = true) {
@@ -4583,6 +4164,15 @@ class ${className} extends Action {
                         headerInfo.innerHTML = 'Not connected';
                     }
                 }
+            }
+
+            startStatusRefresh() {
+                if (this.statusRefreshInterval) {
+                    clearInterval(this.statusRefreshInterval);
+                }
+                this.statusRefreshInterval = setInterval(() => {
+                    this.refreshConnectionState().catch(() => {});
+                }, 2000);
             }
 
             startCommunicationMonitoring() {
@@ -4692,16 +4282,24 @@ class ${className} extends Action {
                 for (let i = 0; i < responses.length; i++) {
                     const line = responses[i];
                     this.log(`  Response ${i}: "${line}"`);
-                    const match = line.match(/^(\d+)\s+(.+)$/);
+
+                    const trimmedLine = String(line || '').trim();
+                    if (!trimmedLine) continue;
+
+                    // Accept LIST lines with just an ID (e.g. "02") and optional name.
+                    const match = trimmedLine.match(/^(\d+)(?:\s+(.*))?$/);
                     if (match) {
                         const [, id, name] = match;
-                        const moduleId = parseInt(id);
-                        this.log(`  -> Found module ${moduleId}: ${name}`);
+                        const moduleId = parseInt(id, 10);
+                        const moduleName = (name || '').trim();
+                        this.log(`  -> Found module ${moduleId}: ${moduleName || '(unnamed)'}`);
                         this.modules.push({
                             id: moduleId,
-                            name: name,
-                            channels: this.getChannelConfigForModule(name, moduleId)
+                            name: moduleName || `Module ${moduleId}`,
+                            channels: this.getChannelConfigForModule(moduleName || `Module ${moduleId}`, moduleId)
                         });
+                    } else {
+                        this.log(`  -> Ignoring unparseable module line: ${trimmedLine}`);
                     }
                 }
                 this.log(`Total modules parsed: ${this.modules.length}`);
@@ -4738,7 +4336,7 @@ class ${className} extends Action {
                     // Extract clean type from channelList (e.g., "AI 0-10V" -> "AI")
                     let cleanType = ch.type;
                     if (clEntry && clEntry.Type) {
-                        const typeMatch = clEntry.Type.match(/^(AI|AO|DI|DO)/i);
+                        const typeMatch = clEntry.Type.match(/^(AI|AO|DI|DO|MI)/i);
                         if (typeMatch) {
                             cleanType = typeMatch[1].toUpperCase();
                         }
@@ -4833,12 +4431,14 @@ class ${className} extends Action {
 
                 // Parse Modulname um Typ und Anzahl zu extrahieren
                 const patterns = {
-                    // Analoge Eingänge: AI8_0_10V, AI4_4_20mA, etc.
+                    // Analoge Eingänge: AI8_0-10V, AI4_4-20MA, etc.
                     AI: /^AI(\d+)_/,
-                    // Analoge Ausgänge: AO4_0_10V, AO2_4_20mA, etc.
+                    // Analoge Ausgänge: AO4_0-10V, AO2_4-20MA, etc.
                     AO: /^AO(\d+)_/,
                     // Digitale Ausgänge: DO8, DO16, DO2_FUSE, etc.
-                    DO: /^DO(\d+)/
+                    DO: /^DO(\d+)/,
+                    // Miscellaneous Inputs: MI8-CT, MI8-CT_SEC, MI8-SERIAL, etc.
+                    MI: /^MI(\d+)-/
                 };
 
                 // Generate channels based on module type
@@ -4852,13 +4452,13 @@ class ${className} extends Action {
                             if (type.includes('A')) {
                                 if (type === 'AI') {
                                     // AI modules: check if it's voltage (0-10V) or current (4-20mA) based on module name
-                                    unit = moduleName.includes('0_10V') ? 'V' : 'mA';
+                                    unit = moduleName.includes('0-10V') ? 'V' : 'mA';
                                 } else if (type === 'AO') {
                                     // AO modules: check module name pattern for voltage or current
-                                    // Look for patterns like AO4_0_10V or AO4_0_20MA
-                                    if (moduleName.includes('0_10V')) {
+                                    // Look for patterns like AO4_0-10V or AO4_0-20MA
+                                    if (moduleName.includes('0-10V')) {
                                         unit = 'V';
-                                    } else if (moduleName.includes('0_20MA') || moduleName.includes('4_20MA')) {
+                                    } else if (moduleName.includes('0-20MA') || moduleName.includes('4-20MA')) {
                                         unit = 'mA';
                                     } else {
                                         // Default for AO modules if pattern not recognized
@@ -4904,7 +4504,7 @@ class ${className} extends Action {
 
                 if (moduleType.includes('DI8-S') || moduleType.includes('DI8-OPTO') ||
                    
-                    moduleType.includes('MI8-CT') || moduleType.includes('MI8-CT_SEC')) {
+                    moduleType.includes('MI8')) {
                     return ['Cal 0', 'Cal 1', 'Cal 2', 'Cal 3']; // No specific calibration for DI modules
                 }
 
@@ -4912,13 +4512,13 @@ class ${className} extends Action {
                     return ['Cal 0', 'Cal 1', 'Cal 2', 'Auto-Off ms'];
                 }
 
-                if (moduleType.includes('DO2_FUSE')) {
+                if (moduleType.includes('FUSE')) {
                     return ['I Offset', 'I Scale', 'Filter', 'Auto-Off ms'];
                 }
 
-                if (moduleType.includes('AI8_0_10V') || moduleType.includes('AI8_0_20MA') ||
-                    moduleType.includes('AI4_PT100') || moduleType.includes('AO4_0_10V') ||
-                    moduleType.includes('AO4_0_20MA') || moduleType.includes('AO2_FUSED')) {
+                if (moduleType.includes('AI8_0-10V') || moduleType.includes('AI8_0-20MA') ||
+                    moduleType.includes('AI4_PT100') || moduleType.includes('AO4_0-10V') ||
+                    moduleType.includes('AO4_0-20MA') || moduleType.includes('AO2_FUSED')) {
                     return ['a', 'b*x', 'c*x²', 'd*x³'];
                 }
 
@@ -5011,6 +4611,11 @@ class ${className} extends Action {
                 this.modulesContainer.innerHTML = '';
 
                 for (const module of this.modules) {
+                    this.log(`Render module ${module.id}: ${module.name}`);
+                    if (!module.channels || module.channels.length === 0) {
+                        module.channels = this.getChannelConfigForModule(module.name, module.id);
+                    }
+
                     const moduleDiv = document.createElement('div');
                     moduleDiv.className = 'module';
                     const moduleTitle = module.id === 0 ? module.name : `Modul ${module.id}: ${module.name}`;
@@ -5246,6 +4851,22 @@ class ${className} extends Action {
                 // Erste Zeile ist Timestamp, überspringen
                 const valueLines = responses.slice(1);
 
+                // Adapt MI module channel count to actual '?' transmission width (never above MI(n)).
+                let moduleLayoutChanged = false;
+                for (let moduleIndex = 0; moduleIndex < this.modules.length && moduleIndex < valueLines.length; moduleIndex++) {
+                    const module = this.modules[moduleIndex];
+                    const rawValues = valueLines[moduleIndex].split('\t');
+                    const transmittedCount = this.getTransmittedValueCount(rawValues);
+                    if (this.adjustDynamicMIChannels(module, transmittedCount)) {
+                        moduleLayoutChanged = true;
+                    }
+                }
+
+                if (moduleLayoutChanged) {
+                    this.displayModules();
+                    this.populateChannelSelector();
+                }
+
                 for (let moduleIndex = 0; moduleIndex < this.modules.length && moduleIndex < valueLines.length; moduleIndex++) {
                     const module = this.modules[moduleIndex];
                     const values = valueLines[moduleIndex].split('\t');
@@ -5256,7 +4877,7 @@ class ${className} extends Action {
 
                         // Store the raw value in the channel object for graph recording
                         channel.value = value;
-                        if (channel.type.includes('A')) {
+                        if (channel.type.includes('A') || channel.type === 'MI') {
                             channel.scaledValue = parseFloat(value);
                         }
 
@@ -5275,13 +4896,16 @@ class ${className} extends Action {
                                 if (calValue) {
                                     calValue.textContent = `Count: ${counterValue}`;
                                 }
-                            } else if (channel.type.includes('A')) {
+                            } else if (channel.type.includes('A') || channel.type === 'MI') {
                                 // Analogwert
-                                element.textContent = `${parseFloat(value).toFixed(2)}`;
+                                const floatValue = parseFloat(value);
+                                element.textContent = Number.isFinite(floatValue) ? `${floatValue.toFixed(2)}` : '-';
+                                element.style.color = '#212529';
                                 // Update calibration view for analog channels
                                 const calValue = document.getElementById(`cal-value-${module.id}-${channel.channel}`);
                                 if (calValue) {
-                                    calValue.textContent = `Value: ${parseFloat(value).toFixed(2)} ${channel.unit}`;
+                                    const shownValue = Number.isFinite(floatValue) ? floatValue.toFixed(2) : '-';
+                                    calValue.textContent = `Value: ${shownValue} ${channel.unit}`;
                                 }
                             } else {
                                 // Digitalwert
@@ -5331,6 +4955,64 @@ class ${className} extends Action {
                 if (this.hmiManager) {
                     this.hmiManager.onDataUpdate(this.modules);
                 }
+            }
+
+            getTransmittedValueCount(values) {
+                let count = values.length;
+                while (count > 0 && String(values[count - 1] || '').trim() === '') {
+                    count--;
+                }
+                return count;
+            }
+
+            getMIModuleMaxChannels(moduleName) {
+                const match = String(moduleName || '').match(/^MI(\d+)-/i);
+                if (!match) return null;
+                return parseInt(match[1], 10);
+            }
+
+            isDynamicMIModule(moduleName) {
+                const name = String(moduleName || '').toUpperCase();
+                // Keep MI-CT variants fixed as counter modules.
+                if (name.startsWith('MI') && name.includes('-CT')) return false;
+                return /^MI\d+-/.test(name);
+            }
+
+            adjustDynamicMIChannels(module, transmittedCount) {
+                if (!module || !this.isDynamicMIModule(module.name)) {
+                    return false;
+                }
+
+                const maxChannels = this.getMIModuleMaxChannels(module.name);
+                if (!maxChannels) {
+                    return false;
+                }
+
+                // Keep at least 1 channel once module is visible; cap by MI(n).
+                const targetCount = Math.max(1, Math.min(transmittedCount, maxChannels));
+                const currentCount = Array.isArray(module.channels) ? module.channels.length : 0;
+
+                if (targetCount === currentCount) {
+                    return false;
+                }
+
+                const oldValuesByChannel = new Map();
+                if (Array.isArray(module.channels)) {
+                    module.channels.forEach(ch => {
+                        oldValuesByChannel.set(ch.channel, ch.value);
+                    });
+                }
+
+                const freshChannels = this.getChannelConfigForModule(module.name, module.id).slice(0, targetCount);
+                freshChannels.forEach(ch => {
+                    if (oldValuesByChannel.has(ch.channel)) {
+                        ch.value = oldValuesByChannel.get(ch.channel);
+                    }
+                });
+
+                module.channels = freshChannels;
+                this.log(`Adjusted ${module.name} (ID ${module.id}) channel count to ${targetCount}/${maxChannels} from '?' data`);
+                return true;
             }
 
             updateDigitalOutput(moduleId, channel, isOn) {
@@ -5516,15 +5198,17 @@ class ${className} extends Action {
                     'DO8': { name: 'DO8 (8 Digital Outputs)', channels: 8, type: 'DO' },
                     'DO4_RELAY': { name: 'DO4_RELAY (4 Relay Outputs)', channels: 4, type: 'DO' },
                     'DO2_FUSE': { name: 'DO2_FUSE (2 Fused Outputs)', channels: 2, type: 'DO' },
-                    'AI8_0_10V': { name: 'AI8_0_10V (8 Analog Inputs 0-10V)', channels: 8, type: 'AI' },
-                    'AI8_0_20MA': { name: 'AI8_0_20MA (8 Analog Inputs 0-20mA)', channels: 8, type: 'AI' },
+                    'DO4_FUSE': { name: 'DO4_FUSE (4 Fused Outputs)', channels: 4, type: 'DO' },
+                    'AI8_0-10V': { name: 'AI8_0-10V (8 Analog Inputs 0-10V)', channels: 8, type: 'AI' },
+                    'AI8_0-20MA': { name: 'AI8_0-20MA (8 Analog Inputs 0-20mA)', channels: 8, type: 'AI' },
                     'AI4_PT100': { name: 'AI4_PT100 (4 PT100 Inputs)', channels: 4, type: 'AI' },
                     'AI2_P': { name: 'AI2_P (2 Pressure Inputs)', channels: 2, type: 'AI' },
-                    'AO4_0_10V': { name: 'AO4_0_10V (4 Analog Outputs 0-10V)', channels: 4, type: 'AO' },
-                    'AO4_0_20MA': { name: 'AO4_0_20MA (4 Analog Outputs 0-20mA)', channels: 4, type: 'AO' },
+                    'AO4_0-10V': { name: 'AO4_0-10V (4 Analog Outputs 0-10V)', channels: 4, type: 'AO' },
+                    'AO4_0-20MA': { name: 'AO4_0-20MA (4 Analog Outputs 0-20mA)', channels: 4, type: 'AO' },
                     'AO2_FUSED': { name: 'AO2_FUSED (2 Fused Analog Outputs)', channels: 2, type: 'AO' },
                     'MI8-CT': { name: 'MI8-CT (8 Counter Inputs)', channels: 8, type: 'MI' },
-                    'MI8-CT_SEC': { name: 'MI8-CT_SEC (8 Counts/Second Inputs)', channels: 8, type: 'MI' }
+                    'MI8-CT_SEC': { name: 'MI8-CT_SEC (8 Counts/Second Inputs)', channels: 8, type: 'MI' },
+                    'MI8-SERIAL': { name: 'MI8-SERIAL (8 Serial Inputs)', channels: 8, type: 'MI' }
                 };
 
                 this.populateModuleOptions();
@@ -7320,6 +7004,8 @@ class ${className} extends Action {
                         legendText += ` [${channel.type}, 0/1]`;
                     } else if (channel.type === 'CT') {
                         legendText += ` [${channel.type}, Count]`;
+                    } else if (channel.type === 'MI') {
+                        // MI channels are numeric and should not show an extra [MI] tag.
                     } else {
                         legendText += ` [${channel.type}]`;
                         if (channel.unit && channel.unit.trim()) {
@@ -7423,6 +7109,9 @@ class ${className} extends Action {
                     } else if (channel.type === 'CT') {
                         // For counter channels, use integer value
                         value = parseInt(channel.value || 0);
+                    } else if (channel.type.includes('A') || channel.type === 'MI') {
+                        // MI channels are numeric process values like analog channels.
+                        value = parseFloat(channel.scaledValue || channel.value || 0);
                     } else {
                         // For analog channels, use scaled value if available, otherwise raw value
                         value = parseFloat(channel.scaledValue || channel.value || 0);
@@ -8003,6 +7692,7 @@ class ${className} extends Action {
         let plcController;
         document.addEventListener('DOMContentLoaded', () => {
             plcController = new PLCController();
+            plcController.refreshConnectionState().catch(() => {});
             
             // Setup admin button event listeners with proper error handling
             const adminLoginBtn = document.getElementById('adminLoginBtn');
@@ -8047,8 +7737,10 @@ class ${className} extends Action {
             const lastActiveTab = plcController.getLastActiveTab();
             showTab(lastActiveTab);
             
-            // Automatisch verbinden, wenn SVMPLC-Port vorhanden
+            // Try to refresh the PLC state from the SVM-PLC API on startup,
+            // even if Web Serial is unavailable in the browser.
             setTimeout(() => {
+                plcController.refreshConnectionState().catch(() => {});
                 if ('serial' in navigator) {
                     plcController.connect();
                 }
