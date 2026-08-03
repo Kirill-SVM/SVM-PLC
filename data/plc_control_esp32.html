@@ -2731,7 +2731,8 @@
                         <ul>
                             <li><strong>GET /api/info</strong> – Returns board information and current status.</li>
                             <li><strong>GET /api/status</strong> – Returns the current PLC status and connection state.</li>
-                            <li><strong>GET /api/plc/data</strong> – Returns the latest PLC data payload and parsed response lines.</li>
+                            <li><strong>GET /api/plc/data</strong> – Returns the raw response to the <code>?</code> PLC command.</li>
+                            <li><strong>GET /api/data</strong> – Returns parsed PLC data: modules from <code>LIST</code> and channel values from <code>?</code> as JSON.</li>
                             <li><strong>POST /api/connect</strong> – Connects the PLC client.</li>
                             <li><strong>POST /api/disconnect</strong> – Disconnects from the PLC.</li>
                             <li><strong>POST /api/command</strong> – Sends a PLC command payload. Also accepts <code>?command=...</code> query parameter or plain-text body.</li>
@@ -2754,7 +2755,12 @@
                         <h4>Example curl Commands</h4>
                         <pre style="background: #f8f9fa; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px;">curl http://192.168.1.145/api/info
 curl http://192.168.1.145/api/status
+
+# Raw PLC "?" response
 curl http://192.168.1.145/api/plc/data
+
+# Parsed JSON with moduleNo/channelNo
+curl http://192.168.1.145/api/data
 
 # Simplest form: command as URL parameter
 curl "http://192.168.1.145/api/command?command=*IDN?"

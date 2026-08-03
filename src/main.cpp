@@ -61,6 +61,10 @@ HardwareSerial plcSerial(2);
 bool plcConnected = false;
 unsigned long lastPlcCommunication = 0;
 String lastPlcResponse = "";
+
+// Cached module configuration for /api/data
+std::vector<String> cachedModuleNames;
+bool moduleConfigCached = false;
 bool ledState = false;
 unsigned long lastHeartbeat = 0;
 unsigned long lastWiFiCheck = 0;
@@ -1228,6 +1232,305 @@ void setupAPIEndpoints() {
       }
     } else {
       response["message"] = "PLC is not connected";
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Get parsed PLC data: module list from LIST and values from ?
+  server.on("/api/data", HTTP_GET, []() {
+    Serial.println("[WEB] /api/data requested");
+    DynamicJsonDocument response(8192);
+
+    response["success"] = true;
+    response["connected"] = plc.isConnected();
+    response["last_communication"] = lastPlcCommunication;
+
+    if (!plc.isConnected()) {
+      response["message"] = "PLC is not connected";
+      String responseStr;
+      serializeJson(response, responseStr);
+      server.send(200, "application/json", responseStr);
+      return;
+    }
+
+    // 1. Get module configuration only once per session.
+    std::vector<String> moduleNames;
+    if (moduleConfigCached) {
+      Serial.println("[WEB] /api/data using cached module configuration");
+      moduleNames = cachedModuleNames;
+    } else {
+      String listData = plc.sendCommand("LIST", 5000);
+      Serial.println("[WEB] /api/data LIST raw: " + listData);
+
+      if (listData.startsWith("ERROR")) {
+        response["success"] = false;
+        response["message"] = "Failed to read module configuration";
+        String responseStr;
+        serializeJson(response, responseStr);
+        server.send(200, "application/json", responseStr);
+        return;
+      }
+
+      int listPos = 0;
+      int listEnd = 0;
+      while ((listEnd = listData.indexOf('\n', listPos)) != -1) {
+        String line = listData.substring(listPos, listEnd);
+        line.replace("\r", "");
+        line.trim();
+        listPos = listEnd + 1;
+
+        if (line.length() == 0 || line == "ID Module" || line == "<===========" || line == ">") {
+          continue;
+        }
+
+        int spaceIdx = line.indexOf(' ');
+        String idStr, name;
+        if (spaceIdx == -1) {
+          idStr = line;
+          name = "";
+        } else {
+          idStr = line.substring(0, spaceIdx);
+          name = line.substring(spaceIdx + 1);
+          name.trim();
+        }
+
+        int moduleId = idStr.toInt();
+        if (name.length() == 0) {
+          name = "Module " + String(moduleId);
+        }
+        moduleNames.push_back(name);
+      }
+      // Last line
+      if (listPos < listData.length()) {
+        String line = listData.substring(listPos);
+        line.replace("\r", "");
+        line.trim();
+        if (line.length() > 0 && line != "ID Module" && line != "<===========" && line != ">") {
+          int spaceIdx = line.indexOf(' ');
+          String idStr, name;
+          if (spaceIdx == -1) {
+            idStr = line;
+            name = "";
+          } else {
+            idStr = line.substring(0, spaceIdx);
+            name = line.substring(spaceIdx + 1);
+            name.trim();
+          }
+          int moduleId = idStr.toInt();
+          if (name.length() == 0) name = "Module " + String(moduleId);
+          moduleNames.push_back(name);
+        }
+      }
+
+      cachedModuleNames = moduleNames;
+      moduleConfigCached = true;
+    }
+
+    // 2. Get current values
+    String valuesData = plc.sendCommand("?", 5000);
+    Serial.println("[WEB] /api/data ? raw: " + valuesData);
+
+    if (valuesData.startsWith("ERROR")) {
+      response["success"] = false;
+      response["message"] = "Failed to read PLC data";
+      response["values_error"] = true;
+      String responseStr;
+      serializeJson(response, responseStr);
+      server.send(200, "application/json", responseStr);
+      return;
+    }
+
+    response["message"] = "PLC data parsed successfully";
+    response["timestamp"] = "";
+
+    // Parse value lines: first line is timestamp, then one line per module
+    std::vector<String> valueLines;
+    int valPos = 0;
+    int valEnd = 0;
+    while ((valEnd = valuesData.indexOf('\n', valPos)) != -1) {
+      String line = valuesData.substring(valPos, valEnd);
+      line.replace("\r", "");
+      line.trim();
+      valPos = valEnd + 1;
+      if (line.length() > 0 && line != ">") {
+        valueLines.push_back(line);
+      }
+    }
+    if (valPos < valuesData.length()) {
+      String line = valuesData.substring(valPos);
+      line.replace("\r", "");
+      line.trim();
+      if (line.length() > 0 && line != ">") {
+        valueLines.push_back(line);
+      }
+    }
+
+    // First value line is the timestamp/header
+    if (valueLines.size() > 0) {
+      response["timestamp"] = valueLines[0];
+      valueLines.erase(valueLines.begin());
+    }
+
+    // Helper: look up module name by slot id
+    auto findModuleName = [&](int moduleId) -> String {
+      if (moduleId >= 0 && moduleId < (int)moduleNames.size()) {
+        return moduleNames[moduleId];
+      }
+      return "Module " + String(moduleId);
+    };
+
+    // Helper: determine channel count and type from module name
+    auto getModuleChannelInfo = [](const String& moduleName, int& channelCount, String& channelType, String& unit) {
+      String nameUpper = moduleName;
+      nameUpper.toUpperCase();
+
+      if (moduleName == "Controller") {
+        channelCount = 8;
+        channelType = "MIXED";
+      } else if (nameUpper.startsWith("MI8-CT")) {
+        channelCount = 8;
+        channelType = "CT";
+        unit = nameUpper.endsWith("_SEC") ? "/s" : "";
+      } else if (nameUpper.startsWith("MI")) {
+        int dashIdx = nameUpper.indexOf('-');
+        int count = 8;
+        if (dashIdx > 2) {
+          String numStr = nameUpper.substring(2, dashIdx);
+          count = numStr.toInt();
+          if (count == 0) count = 8;
+        }
+        channelCount = count;
+        channelType = "MI";
+      } else if (nameUpper.startsWith("DI")) {
+        String numStr = "";
+        for (int c = 2; c < nameUpper.length(); c++) {
+          if (isDigit(nameUpper.charAt(c))) numStr += nameUpper.charAt(c);
+          else break;
+        }
+        channelCount = numStr.toInt();
+        if (channelCount == 0) channelCount = 8;
+        channelType = "DI";
+      } else if (nameUpper.startsWith("DO")) {
+        String numStr = "";
+        for (int c = 2; c < nameUpper.length(); c++) {
+          if (isDigit(nameUpper.charAt(c))) numStr += nameUpper.charAt(c);
+          else break;
+        }
+        channelCount = numStr.toInt();
+        if (channelCount == 0) channelCount = 8;
+        channelType = "DO";
+      } else if (nameUpper.startsWith("AI2_P")) {
+        channelCount = 2;
+        channelType = "AI";
+        unit = "Pa";
+      } else if (nameUpper.startsWith("AI")) {
+        String numStr = "";
+        for (int c = 2; c < nameUpper.length(); c++) {
+          if (isDigit(nameUpper.charAt(c))) numStr += nameUpper.charAt(c);
+          else break;
+        }
+        channelCount = numStr.toInt();
+        if (channelCount == 0) channelCount = 4;
+        channelType = "AI";
+        unit = nameUpper.indexOf("0-10V") >= 0 ? "V" : (nameUpper.indexOf("4-20MA") >= 0 || nameUpper.indexOf("0-20MA") >= 0 ? "mA" : "");
+      } else if (nameUpper.startsWith("AO")) {
+        String numStr = "";
+        for (int c = 2; c < nameUpper.length(); c++) {
+          if (isDigit(nameUpper.charAt(c))) numStr += nameUpper.charAt(c);
+          else break;
+        }
+        channelCount = numStr.toInt();
+        if (channelCount == 0) channelCount = 4;
+        channelType = "AO";
+        if (nameUpper.indexOf("0-10V") >= 0) unit = "V";
+        else if (nameUpper.indexOf("4-20MA") >= 0 || nameUpper.indexOf("0-20MA") >= 0) unit = "mA";
+        else unit = "V";
+      } else {
+        channelCount = 0;
+        channelType = "UNKNOWN";
+      }
+    };
+
+    // Helper: add channel object to array
+    auto addChannel = [&](JsonArray& channelsArray, const String& moduleName, const String& nameUpper,
+                         const String& channelType, const String& unit, int valueIndex, const String& valueStr) {
+      JsonObject chObj = channelsArray.createNestedObject();
+      chObj["channelNo"] = valueIndex + 1;
+      chObj["value"] = valueStr;
+
+      if (moduleName == "Controller") {
+        if (valueIndex < 4) {
+          chObj["type"] = "DI";
+          chObj["name"] = "DI" + String(valueIndex + 1);
+        } else {
+          chObj["type"] = "DO";
+          chObj["name"] = "DO" + String(valueIndex + 1);
+        }
+      } else if (channelType == "CT") {
+        chObj["type"] = "CT";
+        chObj["name"] = nameUpper.endsWith("_SEC") ? "CT/sec " + String(valueIndex + 1) : "Counter " + String(valueIndex + 1);
+        chObj["unit"] = unit;
+      } else if (channelType == "AI2_P") {
+        chObj["type"] = "AI";
+        chObj["name"] = "Pressure " + String(valueIndex + 1);
+        chObj["unit"] = unit;
+      } else {
+        chObj["type"] = channelType;
+        chObj["name"] = channelType + String(valueIndex + 1);
+        chObj["unit"] = unit;
+      }
+    };
+
+    // Build JSON from value lines, using LIST to resolve module names.
+    // Iterate over every value line so slots with empty LIST names are included.
+    JsonArray modulesArray = response.createNestedArray("modules");
+    for (size_t i = 0; i < valueLines.size(); i++) {
+      int moduleId = (int)i;
+      String moduleName = findModuleName(moduleId);
+      String nameUpper = moduleName;
+      nameUpper.toUpperCase();
+
+      int channelCount = 0;
+      String channelType = "UNKNOWN";
+      String unit = "";
+      getModuleChannelInfo(moduleName, channelCount, channelType, unit);
+
+      // If the module name is unknown, derive channel count from the actual
+      // number of tab-separated values so the data is still exposed.
+      String line = valueLines[i];
+      int actualCount = 1;
+      for (int c = 0; c < line.length(); c++) {
+        if (line.charAt(c) == '\t') actualCount++;
+      }
+      if (channelCount == 0) {
+        channelCount = actualCount;
+      }
+
+      JsonObject modObj = modulesArray.createNestedObject();
+      modObj["moduleNo"] = moduleId;
+      modObj["name"] = moduleName;
+      JsonArray channelsArray = modObj.createNestedArray("channels");
+
+      int tabPos = 0;
+      int tabEnd = 0;
+      int valueIndex = 0;
+
+      while ((tabEnd = line.indexOf('\t', tabPos)) != -1 && valueIndex < channelCount) {
+        String valueStr = line.substring(tabPos, tabEnd);
+        valueStr.trim();
+        tabPos = tabEnd + 1;
+        addChannel(channelsArray, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
+        valueIndex++;
+      }
+      // Last value
+      if (tabPos < line.length() && valueIndex < channelCount) {
+        String valueStr = line.substring(tabPos);
+        valueStr.trim();
+        addChannel(channelsArray, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
+      }
     }
 
     String responseStr;
