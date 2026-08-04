@@ -1177,6 +1177,32 @@
             color: #333;
         }
 
+        .terminal-api-preview {
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 8px 12px;
+            margin-top: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            color: #555;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .terminal-curl-preview {
+            background: #e8f4fc;
+            border: 1px solid #b8d8e8;
+            border-radius: 4px;
+            padding: 8px 12px;
+            margin-top: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            color: #335;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
         .terminal-options {
             font-size: 14px;
         }
@@ -2101,11 +2127,12 @@
                                 <button onclick="plcController.clearTerminalHistory()" class="btn-secondary">Clear</button>
                             </div>
                         </div>
-                        <div class="terminal-options" style="margin-top: 10px;">
-                            <label>
-                                <input type="checkbox" id="terminalMultiLine" onchange="plcController.updateTerminalMultiLineMode()">
-                                Multi-line response (for commands like LIST)
-                            </label>
+                        <div class="terminal-api-preview" id="terminalApiPreview">
+                            API: POST /api/command
+Body: {"command":""}
+                        </div>
+                        <div class="terminal-curl-preview" id="terminalCurlPreview">
+curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{"command":""}'
                         </div>
                     </div>
                     <div class="terminal-history" id="terminalHistory" 
@@ -2529,7 +2556,8 @@
                 // Terminal elements
                 this.terminalCommand = document.getElementById('terminalCommand');
                 this.terminalHistory = document.getElementById('terminalHistory');
-                this.terminalMultiLine = document.getElementById('terminalMultiLine');
+                this.terminalApiPreview = document.getElementById('terminalApiPreview');
+                this.terminalCurlPreview = document.getElementById('terminalCurlPreview');
                 this.sendCommandBtn = document.getElementById('sendCommandBtn');
                 
                 this.maxLogEntries = 500;
@@ -2543,6 +2571,9 @@
 
                 // Setup event listeners
                 this.setupEventListeners();
+
+                // Initialize terminal preview
+                this.updateTerminalCommandPreview();
                 
                 // Initialize simulator
                 this.initializeSimulator();
@@ -2752,6 +2783,11 @@
                         this.showRuntimeData = e.target.checked;
                         this.log(`Runtime data logging ${this.showRuntimeData ? 'enabled' : 'disabled'}`);
                     });
+                }
+
+                // Update terminal API command preview while typing
+                if (this.terminalCommand) {
+                    this.terminalCommand.addEventListener('input', () => this.updateTerminalCommandPreview());
                 }
                 
                 // Setup cleanup on page unload
@@ -5284,6 +5320,32 @@
 
             // ============ TERMINAL METHODS ============
 
+            updateTerminalCommandPreview() {
+                if (!this.terminalCommand) {
+                    this.terminalCommand = document.getElementById('terminalCommand');
+                }
+                if (!this.terminalApiPreview) {
+                    this.terminalApiPreview = document.getElementById('terminalApiPreview');
+                }
+                if (!this.terminalCurlPreview) {
+                    this.terminalCurlPreview = document.getElementById('terminalCurlPreview');
+                }
+                if (!this.terminalCommand) return;
+
+                const command = this.terminalCommand.value.trim();
+                const body = JSON.stringify({ command: command });
+                const host = window.location.host || '192.168.1.145';
+                const bodyShell = body.replace(/'/g, "'\\'");
+                const curlCmd = `curl -X POST http://${host}/api/command -H "Content-Type: application/json" -d '${bodyShell}'`;
+
+                if (this.terminalApiPreview) {
+                    this.terminalApiPreview.textContent = `API: POST /api/command\nBody: ${body}`;
+                }
+                if (this.terminalCurlPreview) {
+                    this.terminalCurlPreview.textContent = curlCmd;
+                }
+            }
+
             async sendTerminalCommand() {
                 if (!this.isConnected) {
                     this.addTerminalEntry('ERROR: Not connected', 'error');
@@ -5300,9 +5362,6 @@
                     return;
                 }
 
-                // Check if multi-line response is expected
-                const isMultiLine = this.terminalMultiLine ? this.terminalMultiLine.checked : false;
-
                 // Add command to terminal history
                 this.addTerminalEntry(`> ${command}`, 'command');
 
@@ -5313,22 +5372,27 @@
                         this.sendCommandBtn.textContent = 'Sending...';
                     }
 
-                    const response = await this.sendCommand(command, isMultiLine);
+                    const response = await this.sendCommand(command);
                     
-                    if (isMultiLine && Array.isArray(response)) {
-                        // Multi-line response
-                        response.forEach(line => {
+                    if (response && typeof response === 'string') {
+                        const lines = response.split('\n');
+                        let hasOutput = false;
+                        lines.forEach(line => {
                             if (line.trim()) {
                                 this.addTerminalEntry(line, 'response');
+                                hasOutput = true;
                             }
                         });
+                        if (!hasOutput) {
+                            this.addTerminalEntry('(empty response)', 'response');
+                        }
                     } else {
-                        // Single-line response
-                        this.addTerminalEntry(response, 'response');
+                        this.addTerminalEntry(response || '(empty response)', 'response');
                     }
 
-                    // Clear the command input
+                    // Clear the command input and reset the preview
                     this.terminalCommand.value = '';
+                    this.updateTerminalCommandPreview();
 
                 } catch (error) {
                     this.addTerminalEntry(`ERROR: ${error.message}`, 'error');
@@ -5393,13 +5457,6 @@
                 if (this.terminalHistory) {
                     this.terminalHistory.innerHTML = '';
                     this.addTerminalEntry('Terminal cleared. Ready for commands.', 'info');
-                }
-            }
-
-            updateTerminalMultiLineMode() {
-                // This method can be extended if needed for additional multi-line logic
-                if (!this.terminalMultiLine) {
-                    this.terminalMultiLine = document.getElementById('terminalMultiLine');
                 }
             }
 

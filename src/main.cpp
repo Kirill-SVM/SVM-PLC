@@ -80,6 +80,7 @@ bool plcStartupRetryActive = false;
 bool plcStartupWaitingForClient = true;
 unsigned long plcStartupRetryDeadline = 0;
 unsigned long plcStartupRetryLastAttempt = 0;
+bool simulatorActive = false;
 #define WIFI_CHECK_INTERVAL 10000      // Check WiFi every 10 seconds
 #define WIFI_RECONNECT_INTERVAL 30000   // Wait 30 seconds between reconnect attempts
 #define AUTO_CONNECT_RETRY_INTERVAL 30000
@@ -1003,6 +1004,95 @@ void setupWebServer() {
   });
 }
 
+// Virtual PLC simulator helpers
+struct VirtualModule {
+  int id;
+  String name;
+  String type;
+  int channels;
+};
+
+std::vector<VirtualModule> virtualModules;
+
+void initializeVirtualModules() {
+  virtualModules.clear();
+  virtualModules.push_back({0, "Controller", "Controller", 8});
+  virtualModules.push_back({1, "DI8", "DI", 8});
+  virtualModules.push_back({2, "DO8", "DO", 8});
+  virtualModules.push_back({3, "AI4", "AI", 4});
+  virtualModules.push_back({4, "AO4", "AO", 4});
+}
+
+String handleVirtualCommand(String command) {
+  String cmdUpper = command;
+  cmdUpper.toUpperCase();
+  cmdUpper.trim();
+  String parts[10];
+  int partCount = 0;
+
+  int start = 0;
+  while (start < cmdUpper.length() && partCount < 10) {
+    while (start < cmdUpper.length() && cmdUpper.charAt(start) == ' ') start++;
+    if (start >= cmdUpper.length()) break;
+    int end = cmdUpper.indexOf(' ', start);
+    if (end == -1) end = cmdUpper.length();
+    parts[partCount++] = cmdUpper.substring(start, end);
+    start = end;
+  }
+
+  String baseCmd = partCount > 0 ? parts[0] : "";
+
+  if (command == "*IDN?" || cmdUpper == "SN?") {
+    return "SVM PLC Virtual Simulator v1.0 S/N:12345";
+  } else if (cmdUpper == "LIST") {
+    String response = "ID Module\n<===========\n";
+    for (size_t i = 0; i < virtualModules.size(); i++) {
+      response += String(virtualModules[i].id) + " " + virtualModules[i].name + "\n";
+    }
+    response += ">";
+    return response;
+  } else if (cmdUpper == "?") {
+    String response = String(millis() / 1000) + "\n";
+    for (size_t i = 0; i < virtualModules.size(); i++) {
+      for (int ch = 0; ch < virtualModules[i].channels; ch++) {
+        String value;
+        if (virtualModules[i].type == "DI" || virtualModules[i].type == "DO" || virtualModules[i].type == "Controller") {
+          value = String(random(0, 2));
+        } else if (virtualModules[i].type == "AI") {
+          value = String((random(0, 10000) / 1000.0), 3);
+        } else if (virtualModules[i].type == "AO") {
+          value = String((random(0, 20000) / 1000.0), 3);
+        } else {
+          value = String(random(0, 1024));
+        }
+        response += value;
+        if (ch < virtualModules[i].channels - 1) response += "\t";
+      }
+      response += "\n";
+    }
+    response += ">";
+    return response;
+  } else if (baseCmd == "GET" || baseCmd == "G") {
+    if (partCount >= 3) {
+      return String(random(0, 1024));
+    }
+    return "ERROR: Invalid GET command";
+  } else if (baseCmd == "SET" || baseCmd == "S") {
+    if (partCount >= 4) {
+      return "OK";
+    }
+    return "ERROR: Invalid SET command";
+  } else if (cmdUpper == "INIT" || cmdUpper == "RESET" || cmdUpper == "BEEP") {
+    return "OK";
+  } else if (cmdUpper == "TEMP") {
+    return "23.5°C";
+  } else if (cmdUpper == "HELP") {
+    return "Available commands: ?, *IDN?, LIST, GET, SET, INIT, RESET, TEMP, HELP";
+  }
+
+  return "ERROR: Unknown command";
+}
+
 void setupAPIEndpoints() {
   // Connect to PLC
   server.on("/api/connect", HTTP_POST, []() {
@@ -1094,12 +1184,30 @@ void setupAPIEndpoints() {
     }
 
     if (hasCommand) {
+        // Determine command type before choosing execution path
+        String cmdUpper = command;
+        cmdUpper.toUpperCase();
+        cmdUpper.trim();
+        bool isMultiLineCommand = (cmdUpper == "LIST" || cmdUpper == "?");
+        int timeout = isMultiLineCommand ? 5000 : COMMAND_TIMEOUT;
 
-        // The PLC must be in control mode before raw commands are accepted.
-        // The /api/connect path does this implicitly; ensure it here as well.
-        Serial.println("[WEB] /api/command plc.isConnected() = " + String(plc.isConnected()));
-        if (!plc.isConnected()) {
-          Serial.println("[WEB] /api/command calling connectToPLC...");
+        String plcResponse;
+        bool simulated = false;
+
+        if (plc.isConnected()) {
+          // The PLC must be in control mode before raw commands are accepted.
+          // The /api/connect path does this implicitly; ensure it here as well.
+          Serial.println("[WEB] /api/command sending to PLC: '" + command + "' timeout=" + String(timeout));
+          plcResponse = plc.sendCommand(command, timeout);
+          Serial.println("[WEB] /api/command PLC raw response length: " + String(plcResponse.length()));
+          Serial.println("[WEB] /api/command PLC raw response: '" + plcResponse + "'");
+        } else if (simulatorActive) {
+          Serial.println("[WEB] /api/command using simulator for: '" + command + "'");
+          plcResponse = handleVirtualCommand(command);
+          simulated = true;
+          Serial.println("[WEB] /api/command simulator response: '" + plcResponse + "'");
+        } else {
+          Serial.println("[WEB] /api/command plc.isConnected() = false, calling connectToPLC...");
           if (!plc.connectToPLC()) {
             Serial.println("[WEB] /api/command connectToPLC failed");
             response["success"] = false;
@@ -1111,22 +1219,13 @@ void setupAPIEndpoints() {
             return;
           }
           Serial.println("[WEB] /api/command connectToPLC succeeded");
+          plcResponse = plc.sendCommand(command, timeout);
         }
 
-        // Use longer timeout for multi-line commands (case-insensitive)
-        String cmdUpper = command;
-        cmdUpper.toUpperCase();
-        cmdUpper.trim();
-        int timeout = (cmdUpper == "LIST" || cmdUpper == "?") ? 5000 : COMMAND_TIMEOUT;
-
-        Serial.println("[WEB] /api/command sending to PLC: '" + command + "' timeout=" + String(timeout));
-        String plcResponse = plc.sendCommand(command, timeout);
-        Serial.println("[WEB] /api/command PLC raw response length: " + String(plcResponse.length()));
-        Serial.println("[WEB] /api/command PLC raw response: '" + plcResponse + "'");
-
-        response["success"] = !plcResponse.startsWith("ERROR");
-        response["message"] = plcResponse.startsWith("ERROR") ? "Command failed" : "Command sent successfully";
+        response["success"] = simulated ? true : !plcResponse.startsWith("ERROR");
+        response["message"] = simulated ? "Simulated command executed" : (plcResponse.startsWith("ERROR") ? "Command failed" : "Command sent successfully");
         response["response"] = plcResponse;
+        response["simulated"] = simulated;
         
         // For multi-line commands, also provide the response as an array of lines
         if (cmdUpper == "LIST" || cmdUpper == "?") {
@@ -1158,6 +1257,42 @@ void setupAPIEndpoints() {
         response["message"] = "Missing command parameter or empty body";
       }
 
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Start backend PLC simulator
+  server.on("/api/simulator/start", HTTP_POST, []() {
+    simulatorActive = true;
+    initializeVirtualModules();
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    response["message"] = "Simulator started";
+    response["active"] = true;
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Stop backend PLC simulator
+  server.on("/api/simulator/stop", HTTP_POST, []() {
+    simulatorActive = false;
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    response["message"] = "Simulator stopped";
+    response["active"] = false;
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Get simulator state
+  server.on("/api/simulator/state", HTTP_GET, []() {
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    response["active"] = simulatorActive;
+    response["connected"] = plc.isConnected();
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);

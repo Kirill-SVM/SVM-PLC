@@ -1177,6 +1177,32 @@
             color: #333;
         }
 
+        .terminal-api-preview {
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 8px 12px;
+            margin-top: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            color: #555;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .terminal-curl-preview {
+            background: #e8f4fc;
+            border: 1px solid #b8d8e8;
+            border-radius: 4px;
+            padding: 8px 12px;
+            margin-top: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            color: #335;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
         .terminal-options {
             font-size: 14px;
         }
@@ -2477,11 +2503,12 @@
                                 <button onclick="plcController.clearTerminalHistory()" class="btn-secondary">Clear</button>
                             </div>
                         </div>
-                        <div class="terminal-options" style="margin-top: 10px;">
-                            <label>
-                                <input type="checkbox" id="terminalMultiLine" onchange="plcController.updateTerminalMultiLineMode()">
-                                Multi-line response (for commands like LIST)
-                            </label>
+                        <div class="terminal-api-preview" id="terminalApiPreview">
+                            API: POST /api/command
+Body: {"command":""}
+                        </div>
+                        <div class="terminal-curl-preview" id="terminalCurlPreview">
+curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{"command":""}'
                         </div>
                     </div>
                     <div class="terminal-history" id="terminalHistory" 
@@ -2765,8 +2792,8 @@ curl http://192.168.1.145/api/data
 # Simplest form: command as URL parameter
 curl "http://192.168.1.145/api/command?command=*IDN?"
 
-# Multi-word command as URL parameter (URL-encode spaces)
-curl "http://192.168.1.145/api/command?command=GET%20AI0"
+# Multi-word command as URL parameter (URL-encode spaces %20 - get value of module 1 channel 2)
+curl "http://192.168.1.145/api/command?command=GET%201%202"
 
 # JSON body (used by the web UI)
 curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json" -d '{"command":"*IDN?"}'</pre>
@@ -3664,7 +3691,8 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                 // Terminal elements
                 this.terminalCommand = document.getElementById('terminalCommand');
                 this.terminalHistory = document.getElementById('terminalHistory');
-                this.terminalMultiLine = document.getElementById('terminalMultiLine');
+                this.terminalApiPreview = document.getElementById('terminalApiPreview');
+                this.terminalCurlPreview = document.getElementById('terminalCurlPreview');
                 this.sendCommandBtn = document.getElementById('sendCommandBtn');
                 
                 this.maxLogEntries = 500;
@@ -3678,6 +3706,9 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
 
                 // Setup event listeners
                 this.setupEventListeners();
+
+                // Initialize terminal preview
+                this.updateTerminalCommandPreview();
                 
                 // Initialize simulator
                 this.initializeSimulator();
@@ -3887,6 +3918,11 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                         this.showRuntimeData = e.target.checked;
                         this.log(`Runtime data logging ${this.showRuntimeData ? 'enabled' : 'disabled'}`);
                     });
+                }
+
+                // Update terminal API command preview while typing
+                if (this.terminalCommand) {
+                    this.terminalCommand.addEventListener('input', () => this.updateTerminalCommandPreview());
                 }
                 
                 // Setup cleanup on page unload
@@ -4113,7 +4149,7 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                 this.stopCommunicationMonitoring();
             }
 
-            async refreshConnectionState() {
+            async refreshConnectionState(autoConnectIfOffline = false) {
                 try {
                     const response = await fetch('/api/status', { method: 'GET' });
                     if (!response.ok) {
@@ -4136,6 +4172,16 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                     if (connected) {
                         this.lastCommunication = Date.now();
                     }
+
+                    // If the device reports not connected, optionally try a one-shot auto-connect
+                    // unless we are running the local simulator.
+                    if (!connected && autoConnectIfOffline && !this.isSimulating && !this.isConnecting) {
+                        this.log('PLC offline - attempting auto-connect...');
+                        this.connect().catch(error => {
+                            console.warn('Auto-connect failed:', error);
+                        });
+                    }
+
                     return connected;
                 } catch (error) {
                     console.warn('Failed to refresh PLC connection state:', error);
@@ -4194,7 +4240,7 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                     clearInterval(this.statusRefreshInterval);
                 }
                 this.statusRefreshInterval = setInterval(() => {
-                    this.refreshConnectionState().catch(() => {});
+                    this.refreshConnectionState(false).catch(() => {});
                 }, 2000);
             }
 
@@ -6369,6 +6415,32 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
 
             // ============ TERMINAL METHODS ============
 
+            updateTerminalCommandPreview() {
+                if (!this.terminalCommand) {
+                    this.terminalCommand = document.getElementById('terminalCommand');
+                }
+                if (!this.terminalApiPreview) {
+                    this.terminalApiPreview = document.getElementById('terminalApiPreview');
+                }
+                if (!this.terminalCurlPreview) {
+                    this.terminalCurlPreview = document.getElementById('terminalCurlPreview');
+                }
+                if (!this.terminalCommand) return;
+
+                const command = this.terminalCommand.value.trim();
+                const body = JSON.stringify({ command: command });
+                const host = window.location.host || '192.168.1.145';
+                const bodyShell = body.replace(/'/g, "'\\'");
+                const curlCmd = `curl -X POST http://${host}/api/command -H "Content-Type: application/json" -d '${bodyShell}'`;
+
+                if (this.terminalApiPreview) {
+                    this.terminalApiPreview.textContent = `API: POST /api/command\nBody: ${body}`;
+                }
+                if (this.terminalCurlPreview) {
+                    this.terminalCurlPreview.textContent = curlCmd;
+                }
+            }
+
             async sendTerminalCommand() {
                 if (!this.isConnected) {
                     this.addTerminalEntry('ERROR: Not connected', 'error');
@@ -6385,9 +6457,6 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                     return;
                 }
 
-                // Check if multi-line response is expected
-                const isMultiLine = this.terminalMultiLine ? this.terminalMultiLine.checked : false;
-
                 // Add command to terminal history
                 this.addTerminalEntry(`> ${command}`, 'command');
 
@@ -6398,22 +6467,27 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                         this.sendCommandBtn.textContent = 'Sending...';
                     }
 
-                    const response = await this.sendCommand(command, isMultiLine);
+                    const response = await this.sendCommand(command);
                     
-                    if (isMultiLine && Array.isArray(response)) {
-                        // Multi-line response
-                        response.forEach(line => {
+                    if (response && typeof response === 'string') {
+                        const lines = response.split('\n');
+                        let hasOutput = false;
+                        lines.forEach(line => {
                             if (line.trim()) {
                                 this.addTerminalEntry(line, 'response');
+                                hasOutput = true;
                             }
                         });
+                        if (!hasOutput) {
+                            this.addTerminalEntry('(empty response)', 'response');
+                        }
                     } else {
-                        // Single-line response
-                        this.addTerminalEntry(response, 'response');
+                        this.addTerminalEntry(response || '(empty response)', 'response');
                     }
 
-                    // Clear the command input
+                    // Clear the command input and reset the preview
                     this.terminalCommand.value = '';
+                    this.updateTerminalCommandPreview();
 
                 } catch (error) {
                     this.addTerminalEntry(`ERROR: ${error.message}`, 'error');
@@ -6478,13 +6552,6 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
                 if (this.terminalHistory) {
                     this.terminalHistory.innerHTML = '';
                     this.addTerminalEntry('Terminal cleared. Ready for commands.', 'info');
-                }
-            }
-
-            updateTerminalMultiLineMode() {
-                // This method can be extended if needed for additional multi-line logic
-                if (!this.terminalMultiLine) {
-                    this.terminalMultiLine = document.getElementById('terminalMultiLine');
                 }
             }
 
@@ -7715,7 +7782,11 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
         let plcController;
         document.addEventListener('DOMContentLoaded', () => {
             plcController = new PLCController();
-            plcController.refreshConnectionState().catch(() => {});
+
+            // First refresh the connection state. If the device is not connected,
+            // trigger an automatic one-shot connect attempt (unless the user is
+            // running the local simulator).
+            plcController.refreshConnectionState(true).catch(() => {});
             
             // Setup admin button event listeners with proper error handling
             const adminLoginBtn = document.getElementById('adminLoginBtn');
@@ -7763,7 +7834,8 @@ curl -X POST http://192.168.1.145/api/command -H "Content-Type: application/json
             // Try to refresh the PLC state from the SVM-PLC API on startup,
             // even if Web Serial is unavailable in the browser.
             setTimeout(() => {
-                plcController.refreshConnectionState().catch(() => {});
+                // Periodic refresh only; auto-connect is handled once on startup.
+                plcController.refreshConnectionState(false).catch(() => {});
                 if ('serial' in navigator) {
                     plcController.connect();
                 }
