@@ -2376,6 +2376,7 @@
                     <div class="sub-tab" onclick="showTab('graph')">Graph</div>
                     <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')">Calibration</div>
                     <div class="sub-tab" onclick="showTab('channels')">Channel List</div>
+                    <div class="sub-tab" onclick="showTab('hmi-files')">HMI Files</div>
                     <div class="sub-tab" onclick="showTab('terminal')">Terminal</div>
                     <div class="sub-tab" onclick="showTab('simulator')">Simulator</div>
                     <div class="sub-tab" onclick="showTab('wifi')">WiFi/LAN</div>
@@ -2479,6 +2480,41 @@
                     </div>
                     <div class="channel-list-preview" id="channelListPreview">
                         <!-- Channel list preview will be shown here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- HMI Files Tab -->
+                <div id="hmi-files-tab" class="sub-tab-content">
+                <div style="padding: 10px 0;">
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+                        <button onclick="plcController.refreshHmiFiles()" class="btn-primary">Refresh HMI List</button>
+                        <button onclick="plcController.openHmiFilePicker()" class="btn-primary">Upload HMI .js</button>
+                        <button onclick="plcController.createDefaultHmiConfig()" class="btn-secondary">Create Default Config</button>
+                        <button onclick="plcController.saveHmiConfigFromTable()" class="btn-warning">Save HMI Settings</button>
+                        <button onclick="plcController.reloadHmiPlugins()" class="btn-secondary">Reload HMI Plugins</button>
+                        <input type="file" id="hmiFileInput" accept=".js" style="display:none;" onchange="plcController.handleHmiFileChosen(event)">
+                    </div>
+                    <div id="hmiFilesStatus" class="info-panel" style="margin-bottom:12px;">
+                        <strong>HMI Files:</strong> Not loaded
+                    </div>
+                    <div style="overflow-x:auto; background:#fff; border:1px solid #dee2e6; border-radius:6px;">
+                        <table style="width:100%; border-collapse:collapse; min-width:780px;">
+                            <thead>
+                                <tr style="background:#f8f9fa;">
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">File</th>
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Plugin Name</th>
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Installed</th>
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Enabled</th>
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Admin Only</th>
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Description</th>
+                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="hmiFilesTableBody">
+                                <tr><td colspan="7" style="padding:10px; text-align:center; color:#6c757d;">No HMI data loaded yet.</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -3094,6 +3130,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 wifiConfig.loadConfig();
                 wifiConfig.loadLanConfig();
             }
+
+            // Load HMI file manager data when switching to the HMI files tab.
+            if (tabId === 'hmi-files' && plcController) {
+                plcController.refreshHmiFiles();
+            }
         }
 
         function renderApiCurlExamples() {
@@ -3668,6 +3709,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 // HMI Management
                 this.hmiManager = new HMIManager(this);
                 this.hmiInitialized = false;
+                this.hmiFiles = [];
 
                 // DOM Element References
                 this.logOutput = document.getElementById('logOutput');
@@ -5194,7 +5236,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             getLastActiveTab() {
                 const savedTab = localStorage.getItem('plcControllerActiveTab');
                 // Valid tab names
-                const validTabs = ['modules', 'calibration', 'graph', 'channels', 'terminal', 'simulator'];
+                const validTabs = ['modules', 'calibration', 'graph', 'channels', 'hmi-files', 'terminal', 'simulator'];
                 return validTabs.includes(savedTab) ? savedTab : 'modules';
             }
 
@@ -6084,6 +6126,10 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 // Display channel list when switching to channels tab
                 if (tabName === 'channels') {
                     this.displayChannelListInTab();
+                }
+
+                if (tabName === 'hmi-files') {
+                    this.refreshHmiFiles();
                 }
             }
 
@@ -7575,6 +7621,293 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     if (!silent) this.log(`Error loading /channelList.txt from device: ${error.message}`);
                     this.displayChannelListInTab();
                     return false;
+                }
+            }
+
+            updateHmiFilesStatus(message, type = 'info') {
+                const status = document.getElementById('hmiFilesStatus');
+                if (!status) return;
+
+                const color = type === 'error' ? '#721c24' : (type === 'success' ? '#155724' : '#0c5460');
+                status.style.color = color;
+                status.innerHTML = `<strong>HMI Files:</strong> ${message}`;
+            }
+
+            escapeHtml(value) {
+                return String(value || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            async refreshHmiFiles() {
+                try {
+                    this.updateHmiFilesStatus('Loading installed HMI files...', 'info');
+                    const response = await fetch(`/api/hmi/list?t=${Date.now()}`, { cache: 'no-store' });
+                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response' }));
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || `HTTP ${response.status}`);
+                    }
+
+                    this.hmiFiles = Array.isArray(result.files) ? result.files : [];
+                    this.renderHmiFilesTable();
+                    this.updateHmiFilesStatus(`Loaded ${this.hmiFiles.length} HMI entries`, 'success');
+                } catch (error) {
+                    this.hmiFiles = [];
+                    this.renderHmiFilesTable();
+                    this.updateHmiFilesStatus(`Error: ${error.message}`, 'error');
+                }
+            }
+
+            renderHmiFilesTable() {
+                const tbody = document.getElementById('hmiFilesTableBody');
+                if (!tbody) return;
+
+                if (!this.hmiFiles || this.hmiFiles.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="padding:10px; text-align:center; color:#6c757d;">No HMI files found.</td></tr>';
+                    return;
+                }
+
+                const sorted = [...this.hmiFiles].sort((a, b) => String(a.file || '').localeCompare(String(b.file || '')));
+                tbody.innerHTML = sorted.map(item => {
+                    const file = this.escapeHtml(item.file || '');
+                    const pluginName = this.escapeHtml(this.getHmiPluginDisplayName(item.file || ''));
+                    const installedText = item.installed ? 'Yes' : 'Missing';
+                    const enabledChecked = item.enabled ? 'checked' : '';
+                    const adminChecked = item.adminOnly ? 'checked' : '';
+                    const desc = this.escapeHtml(item.description || '');
+                    const installedColor = item.installed ? '#155724' : '#721c24';
+                    const deleteDisabled = item.installed ? '' : 'disabled';
+
+                    return `
+                        <tr data-hmi-file="${file}">
+                            <td style="border:1px solid #dee2e6; padding:8px; font-family:monospace;">${file}</td>
+                            <td style="border:1px solid #dee2e6; padding:8px;">${pluginName}</td>
+                            <td style="border:1px solid #dee2e6; padding:8px; color:${installedColor};">${installedText}</td>
+                            <td style="border:1px solid #dee2e6; padding:8px;"><input type="checkbox" class="hmi-enabled" ${enabledChecked}></td>
+                            <td style="border:1px solid #dee2e6; padding:8px;"><input type="checkbox" class="hmi-admin-only" ${adminChecked}></td>
+                            <td style="border:1px solid #dee2e6; padding:8px;"><input type="text" class="hmi-description" value="${desc}" style="width:100%;" placeholder="Optional description"></td>
+                            <td style="border:1px solid #dee2e6; padding:8px;">
+                                <button class="btn-warning" style="padding:4px 8px; font-size:12px;" onclick="plcController.deleteHmiFile('${file}')" ${deleteDisabled}>Delete</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            getHmiPluginDisplayName(fileName) {
+                const rawFile = String(fileName || '');
+                const fallback = rawFile.replace(/\.js$/i, '') || 'Unknown';
+
+                try {
+                    if (!this.hmiManager || !Array.isArray(this.hmiManager.hmiPlugins)) {
+                        return fallback;
+                    }
+
+                    const bySourceFile = this.hmiManager.hmiPlugins.find(p => p && p.sourceFile === rawFile && p.name);
+                    if (bySourceFile) {
+                        return bySourceFile.name;
+                    }
+
+                    let className = '';
+                    if (this.hmiManager.hmiLoader && typeof this.hmiManager.hmiLoader.getClassNameFromFile === 'function') {
+                        if (this.hmiManager.hmiLoader.fileClassMap && this.hmiManager.hmiLoader.fileClassMap[rawFile]) {
+                            className = this.hmiManager.hmiLoader.fileClassMap[rawFile];
+                        } else {
+                            className = this.hmiManager.hmiLoader.getClassNameFromFile(rawFile);
+                        }
+                    }
+
+                    if (!className) return fallback;
+
+                    const plugin = this.hmiManager.hmiPlugins.find(p => p && p.constructor && p.constructor.name === className);
+                    if (plugin && plugin.name) {
+                        return plugin.name;
+                    }
+
+                    return className;
+                } catch (error) {
+                    return fallback;
+                }
+            }
+
+            syncHmiSelectorFromManager() {
+                try {
+                    if (this.hmiManager && typeof this.hmiManager.populateHeaderSelector === 'function') {
+                        this.hmiManager.populateHeaderSelector();
+                    }
+                } catch (error) {
+                    this.log(`Failed to sync HMI selector: ${error.message}`);
+                }
+            }
+
+            openHmiFilePicker() {
+                const input = document.getElementById('hmiFileInput');
+                if (!input) return;
+                input.value = '';
+                input.click();
+            }
+
+            async handleHmiFileChosen(event) {
+                const file = event && event.target && event.target.files && event.target.files[0] ? event.target.files[0] : null;
+                if (!file) return;
+                await this.uploadHmiFile(file);
+            }
+
+            async uploadHmiFile(file) {
+                try {
+                    this.updateHmiFilesStatus(`Uploading ${file.name} ...`, 'info');
+                    const formData = new FormData();
+                    formData.append('file', file, file.name);
+
+                    const response = await fetch('/api/hmi/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from upload endpoint' }));
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || `Upload failed (${response.status})`);
+                    }
+
+                    this.updateHmiFilesStatus(result.message || `Uploaded ${file.name}`, 'success');
+                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
+                        await this.hmiManager.forceReload();
+                        this.syncHmiSelectorFromManager();
+                    }
+                    await this.refreshHmiFiles();
+                } catch (error) {
+                    this.updateHmiFilesStatus(`Upload failed: ${error.message}`, 'error');
+                }
+            }
+
+            async saveHmiConfigFromTable() {
+                const tbody = document.getElementById('hmiFilesTableBody');
+                if (!tbody) return;
+
+                const rows = Array.from(tbody.querySelectorAll('tr[data-hmi-file]'));
+                const hmis = rows.map(row => {
+                    const file = row.getAttribute('data-hmi-file') || '';
+                    const enabled = !!row.querySelector('.hmi-enabled')?.checked;
+                    const adminOnly = !!row.querySelector('.hmi-admin-only')?.checked;
+                    const description = row.querySelector('.hmi-description')?.value || '';
+                    return { file, enabled, adminOnly, description };
+                });
+
+                try {
+                    this.updateHmiFilesStatus('Saving hmi-config.json ...', 'info');
+                    const response = await fetch('/api/hmi/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ hmis })
+                    });
+                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from config endpoint' }));
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || `Save failed (${response.status})`);
+                    }
+
+                    this.updateHmiFilesStatus(`Config saved (${result.saved || 0} entries)`, 'success');
+                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
+                        await this.hmiManager.forceReload();
+                        this.syncHmiSelectorFromManager();
+                    }
+                    await this.refreshHmiFiles();
+                } catch (error) {
+                    this.updateHmiFilesStatus(`Save failed: ${error.message}`, 'error');
+                }
+            }
+
+            async createDefaultHmiConfig() {
+                const confirmed = confirm('Create default HMI config from installed .js files? This will overwrite current enabled/admin-only settings.');
+                if (!confirmed) return;
+
+                try {
+                    if (!Array.isArray(this.hmiFiles) || this.hmiFiles.length === 0) {
+                        await this.refreshHmiFiles();
+                    }
+
+                    const installedFiles = (this.hmiFiles || [])
+                        .filter(item => item && item.installed && item.file)
+                        .map(item => ({
+                            file: String(item.file),
+                            enabled: true,
+                            adminOnly: false,
+                            description: item.description || ''
+                        }))
+                        .sort((a, b) => a.file.localeCompare(b.file));
+
+                    if (installedFiles.length === 0) {
+                        this.updateHmiFilesStatus('No installed .js files found in /hmi to build default config.', 'error');
+                        return;
+                    }
+
+                    this.updateHmiFilesStatus(`Creating default config from ${installedFiles.length} installed files ...`, 'info');
+                    const response = await fetch('/api/hmi/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ hmis: installedFiles })
+                    });
+
+                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from config endpoint' }));
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || `Default config creation failed (${response.status})`);
+                    }
+
+                    this.updateHmiFilesStatus(`Default config created (${result.saved || installedFiles.length} entries).`, 'success');
+                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
+                        await this.hmiManager.forceReload();
+                        this.syncHmiSelectorFromManager();
+                    }
+                    await this.refreshHmiFiles();
+                } catch (error) {
+                    this.updateHmiFilesStatus(`Default config failed: ${error.message}`, 'error');
+                }
+            }
+
+            async deleteHmiFile(fileName) {
+                const confirmed = confirm(`Delete HMI file ${fileName}?`);
+                if (!confirmed) return;
+
+                try {
+                    this.updateHmiFilesStatus(`Deleting ${fileName} ...`, 'info');
+                    const response = await fetch('/api/hmi/delete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ file: fileName })
+                    });
+                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from delete endpoint' }));
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || `Delete failed (${response.status})`);
+                    }
+
+                    this.updateHmiFilesStatus(result.message || `${fileName} deleted`, 'success');
+                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
+                        await this.hmiManager.forceReload();
+                        this.syncHmiSelectorFromManager();
+                    }
+                    await this.refreshHmiFiles();
+                } catch (error) {
+                    this.updateHmiFilesStatus(`Delete failed: ${error.message}`, 'error');
+                }
+            }
+
+            async reloadHmiPlugins() {
+                try {
+                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
+                        await this.hmiManager.forceReload();
+                        this.syncHmiSelectorFromManager();
+                        this.updateHmiFilesStatus('HMI plugins reloaded', 'success');
+                        await this.refreshHmiFiles();
+                    } else {
+                        this.updateHmiFilesStatus('HMI manager not available', 'error');
+                    }
+                } catch (error) {
+                    this.updateHmiFilesStatus(`Reload failed: ${error.message}`, 'error');
                 }
             }
 

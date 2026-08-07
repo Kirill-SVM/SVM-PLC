@@ -252,17 +252,29 @@ class HMIManager {
      */
     register(pluginClass, metadata = {}) {
         const pluginInstance = new pluginClass(this.plcController);
+
+        if (metadata && metadata.filename) {
+            pluginInstance.sourceFile = metadata.filename;
+        }
         
         // Apply metadata to plugin instance
         if (metadata.adminOnly) {
             pluginInstance.adminOnly = true;
         }
         
-        // Check for duplicates by name to avoid multiple entries
-        const existingIndex = this.hmiPlugins.findIndex(plugin => 
-            plugin.name === pluginInstance.name || 
-            plugin.constructor.name === pluginInstance.constructor.name
-        );
+        // Prefer source-file identity when available.
+        let existingIndex = -1;
+        if (pluginInstance.sourceFile) {
+            existingIndex = this.hmiPlugins.findIndex(plugin => plugin.sourceFile === pluginInstance.sourceFile);
+        }
+
+        // Fallback duplicate detection for legacy plugins without sourceFile.
+        if (existingIndex === -1) {
+            existingIndex = this.hmiPlugins.findIndex(plugin =>
+                (!plugin.sourceFile && plugin.name === pluginInstance.name) ||
+                (!plugin.sourceFile && plugin.constructor.name === pluginInstance.constructor.name)
+            );
+        }
         
         if (existingIndex !== -1) {
             console.log(`HMI plugin ${pluginInstance.name || pluginInstance.constructor.name} already registered, replacing...`);
@@ -1009,6 +1021,8 @@ class HMILoader {
         this.loadedHMIs = [];
         this.hmiClasses = {};
         this.hmiMetadata = {}; // Store metadata for each HMI
+        this.fileClassMap = {}; // Map filename -> resolved global class name
+        this.fileClassKeyMap = {}; // Map filename -> unique class key in hmiClasses/hmiMetadata
     }
 
     /**
@@ -1019,6 +1033,8 @@ class HMILoader {
         this.loadedHMIs = [];
         this.hmiClasses = {};
         this.hmiMetadata = {};
+        this.fileClassMap = {};
+        this.fileClassKeyMap = {};
     }
 
     async loadHMIFromFolder() {
@@ -1041,12 +1057,13 @@ class HMILoader {
                     
                     // Store metadata if it's an object with metadata
                     if (typeof hmiFileInfo === 'object' && hmiFileInfo.filename) {
-                        const className = this.getClassNameFromFile(filename);
-                        this.hmiMetadata[className] = {
+                        const classKey = this.fileClassKeyMap[filename] || this.fileClassMap[filename] || this.getClassNameFromFile(filename);
+                        this.hmiMetadata[classKey] = {
+                            filename: hmiFileInfo.filename,
                             adminOnly: hmiFileInfo.adminOnly || false,
                             description: hmiFileInfo.description || ''
                         };
-                        console.log(`HMILoader: Stored metadata for ${className}:`, this.hmiMetadata[className]);
+                        console.log(`HMILoader: Stored metadata for ${classKey}:`, this.hmiMetadata[classKey]);
                     }
                 } catch (error) {
                     const filename = typeof hmiFileInfo === 'string' ? hmiFileInfo : hmiFileInfo.filename;
@@ -1066,7 +1083,8 @@ class HMILoader {
     async getHMIFiles() {
         try {
             // Load HMI configuration from JSON file
-            const configResponse = await fetch('hmi/hmi-config.json');
+            const cacheBust = `t=${Date.now()}`;
+            const configResponse = await fetch(`hmi/hmi-config.json?${cacheBust}`, { cache: 'no-store' });
             if (!configResponse.ok) {
                 throw new Error(`Failed to load HMI config: ${configResponse.status} ${configResponse.statusText}`);
             }
@@ -1090,7 +1108,7 @@ class HMILoader {
                 
                 // Check if file exists
                 try {
-                    const response = await fetch(`hmi/${hmiConfig.file}`);
+                    const response = await fetch(`hmi/${hmiConfig.file}?${cacheBust}`, { cache: 'no-store' });
                     if (response.ok) {
                         existingHMIFiles.push({
                             filename: hmiConfig.file,
@@ -1149,26 +1167,23 @@ class HMILoader {
     }
 
     async loadHMIFile(filename) {
+        const expectedClassName = this.getClassNameFromFile(filename);
+
         // Check if already loaded to prevent duplicates
         if (this.loadedHMIs.includes(filename)) {
             console.log(`HMI file ${filename} already loaded, skipping...`);
-            return;
-        }
-        
-        // Check if script tag already exists in DOM
-        const existingScript = document.querySelector(`script[src="hmi/${filename}"]`);
-        if (existingScript) {
-            console.log(`HMI script tag for ${filename} already exists in DOM, skipping...`);
-            this.loadedHMIs.push(filename);
+            const mappedClassName = this.fileClassMap[filename];
+            if (mappedClassName && window[mappedClassName]) {
+                this.registerClassForFile(filename, mappedClassName, window[mappedClassName]);
+            }
             return;
         }
         
         // Extract class name and check if it already exists in window
-        const className = this.getClassNameFromFile(filename);
-        if (window[className]) {
-            console.log(`HMI class ${className} already exists in global scope, using existing class`);
+        if (window[expectedClassName]) {
+            console.log(`HMI class ${expectedClassName} already exists in global scope, using existing class`);
             this.loadedHMIs.push(filename);
-            this.hmiClasses[className] = window[className];
+            this.registerClassForFile(filename, expectedClassName, window[expectedClassName]);
             return;
         }
         
@@ -1235,56 +1250,190 @@ class HMILoader {
                 }
             };
             
-            this.hmiClasses['DefaultHMI'] = window.DefaultHMI;
+            this.registerClassForFile(filename, 'DefaultHMI', window.DefaultHMI);
             console.log('DefaultHMI class created and registered');
             return Promise.resolve();
         }
-        
-        return new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = `hmi/${filename}`;
-            script.onload = () => {
-                console.log(`Loaded HMI script: ${filename}`);
-                this.loadedHMIs.push(filename);
-                
-                // Extract class name from filename
-                const className = this.getClassNameFromFile(filename);
-                console.log(`Looking for HMI class: ${className}`);
-                
-                // Wait a moment for the script to fully execute and expose the class
-                setTimeout(() => {
-                    if (window[className]) {
-                        this.hmiClasses[className] = window[className];
-                        console.log(`Found and registered HMI class: ${className}`);
-                    } else {
-                        console.warn(`HMI Class ${className} not found in global scope after loading ${filename}`);
-                        console.log(`Available window properties with 'HMI': ${Object.keys(window).filter(k => k.includes('HMI')).join(', ')}`);
-                        
-                        // Try some alternative class names
-                        const baseName = filename.replace('.js', '');
-                        const alternatives = [
-                            className.replace('HMI', ''),
-                            baseName.charAt(0).toUpperCase() + baseName.slice(1),
-                            baseName.charAt(0).toUpperCase() + baseName.slice(1) + 'HMI'
-                        ];
-                        
-                        for (const altName of alternatives) {
-                            if (window[altName]) {
-                                console.log(`Found alternative HMI class name: ${altName}`);
-                                this.hmiClasses[altName] = window[altName];
-                                break;
-                            }
-                        }
-                    }
-                    resolve();
-                }, 50);
-            };
-            script.onerror = (error) => {
-                console.error(`Failed to load HMI: ${filename}`, error);
-                reject(new Error(`Failed to load ${filename}: ${error.message}`));
-            };
-            document.head.appendChild(script);
+
+        const globalsBeforeLoad = this.captureGlobalFunctionMap();
+
+        // Execute plugin in an isolated function scope to avoid duplicate top-level class declaration errors.
+        const response = await fetch(`hmi/${filename}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!response.ok) {
+            throw new Error(`Failed to fetch ${filename}: ${response.status} ${response.statusText}`);
+        }
+
+        const code = await response.text();
+        if (!code || code.trim().length === 0) {
+            throw new Error(`HMI file ${filename} is empty`);
+        }
+
+        try {
+            const executor = new Function('window', `${code}\n//# sourceURL=hmi/${filename}`);
+            executor(window);
+        } catch (error) {
+            console.error(`Failed to execute HMI: ${filename}`, error);
+            throw new Error(`Failed to execute ${filename}: ${error.message}`);
+        }
+
+        console.log(`Loaded HMI script: ${filename}`);
+        this.loadedHMIs.push(filename);
+
+        console.log(`Looking for HMI class: ${expectedClassName}`);
+        const resolvedClassName = this.resolveLoadedClassName(filename, expectedClassName, globalsBeforeLoad);
+        if (resolvedClassName && window[resolvedClassName]) {
+            this.registerClassForFile(filename, resolvedClassName, window[resolvedClassName]);
+            console.log(`Found and registered HMI class: ${resolvedClassName}`);
+        } else {
+            console.warn(`HMI class not found in global scope after loading ${filename}`);
+            console.log(`Available window properties with 'HMI': ${Object.keys(window).filter(k => k.includes('HMI')).join(', ')}`);
+        }
+    }
+
+    registerClassForFile(filename, className, classRef) {
+        if (!filename || !className || typeof classRef !== 'function') return;
+
+        this.fileClassMap[filename] = className;
+
+        let classKey = `${className}@@${filename}`;
+        if (!this.hmiClasses[classKey]) {
+            this.hmiClasses[classKey] = classRef;
+        } else {
+            this.hmiClasses[classKey] = classRef;
+        }
+
+        this.fileClassKeyMap[filename] = classKey;
+    }
+
+    captureGlobalFunctionMap() {
+        const map = {};
+        for (const key of Object.keys(window)) {
+            const value = window[key];
+            if (typeof value === 'function') {
+                map[key] = value;
+            }
+        }
+        return map;
+    }
+
+    getChangedHmiFunctionGlobals(globalsBeforeLoad) {
+        const changed = [];
+        for (const key of Object.keys(window)) {
+            const value = window[key];
+            if (typeof value !== 'function') continue;
+            if (!key.toLowerCase().includes('hmi')) continue;
+
+            if (!Object.prototype.hasOwnProperty.call(globalsBeforeLoad, key) || globalsBeforeLoad[key] !== value) {
+                changed.push(key);
+            }
+        }
+        return changed;
+    }
+
+    buildAlternativeClassNames(filename, expectedClassName) {
+        const baseName = filename.replace('.js', '');
+        const alternatives = [
+            expectedClassName,
+            this.fileClassMap[filename] || '',
+            expectedClassName.replace(/HMI$/i, ''),
+            baseName.charAt(0).toUpperCase() + baseName.slice(1),
+            baseName.charAt(0).toUpperCase() + baseName.slice(1) + 'HMI'
+        ];
+
+        const unique = [];
+        for (const name of alternatives) {
+            if (name && !unique.includes(name)) unique.push(name);
+        }
+        return unique;
+    }
+
+    resolveExistingClassName(filename, expectedClassName) {
+        const mapped = this.fileClassMap[filename];
+        if (mapped && typeof window[mapped] === 'function') {
+            return mapped;
+        }
+
+        const candidates = this.buildAlternativeClassNames(filename, expectedClassName);
+        for (const candidate of candidates) {
+            if (typeof window[candidate] === 'function') {
+                return candidate;
+            }
+        }
+
+        // Heuristic fallback: match class-like globals to filename stem.
+        const filenameStem = filename.replace('.js', '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const filenameStemNoHmi = filenameStem.replace(/hmi/g, '');
+
+        for (const key of Object.keys(window)) {
+            if (typeof window[key] !== 'function') continue;
+            const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const normalizedNoHmi = normalized.replace(/hmi/g, '');
+
+            if (normalized === filenameStem || normalizedNoHmi === filenameStemNoHmi) {
+                return key;
+            }
+        }
+
+        const unmappedCandidate = this.resolveSingleUnmappedHMIClass();
+        if (unmappedCandidate) {
+            console.log(`HMILoader: Using unmapped class fallback for ${filename}: ${unmappedCandidate}`);
+            return unmappedCandidate;
+        }
+
+        return null;
+    }
+
+    resolveSingleUnmappedHMIClass() {
+        const mappedClasses = new Set(Object.values(this.fileClassMap || {}));
+        const candidates = Object.keys(window).filter((key) => {
+            if (mappedClasses.has(key)) return false;
+            const value = window[key];
+            if (typeof value !== 'function') return false;
+
+            const proto = value.prototype || {};
+            return (
+                typeof proto.getHTML === 'function' ||
+                typeof proto.getUI === 'function' ||
+                typeof proto.initialize === 'function' ||
+                typeof proto.onDataUpdate === 'function'
+            );
         });
+
+        return candidates.length === 1 ? candidates[0] : null;
+    }
+
+    resolveLoadedClassName(filename, expectedClassName, globalsBeforeLoad) {
+        const resolved = this.resolveExistingClassName(filename, expectedClassName);
+        if (resolved) return resolved;
+
+        const changedHmiGlobals = this.getChangedHmiFunctionGlobals(globalsBeforeLoad);
+        if (changedHmiGlobals.length === 1) {
+            console.log(`HMILoader: Using changed HMI global for ${filename}: ${changedHmiGlobals[0]}`);
+            return changedHmiGlobals[0];
+        }
+
+        const candidates = Object.keys(window).filter((key) => {
+            if (Object.prototype.hasOwnProperty.call(globalsBeforeLoad, key) && globalsBeforeLoad[key] === window[key]) return false;
+            const value = window[key];
+            if (typeof value !== 'function') return false;
+
+            const proto = value.prototype || {};
+            const hasInterfaceHints = (
+                typeof proto.getHTML === 'function' ||
+                typeof proto.getUI === 'function' ||
+                typeof proto.initialize === 'function' ||
+                typeof proto.onDataUpdate === 'function'
+            );
+
+            return hasInterfaceHints;
+        });
+
+        if (candidates.length > 0) {
+            console.log(`HMILoader: Candidate classes discovered for ${filename}:`, candidates);
+            return candidates[0];
+        }
+
+        return null;
     }
 
     getClassNameFromFile(filename) {

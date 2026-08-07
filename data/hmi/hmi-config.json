@@ -17,6 +17,12 @@
             "enabled": true,
             "adminOnly": true,
             "description": "Complete PLC testing HMI with automated output toggling and input monitoring"
+        },
+        {
+            "file": "climateGraphHMI.js",
+            "enabled": true,
+            "adminOnly": false,
+            "description": "API-only demo graph for Module 1 Channel 1 (temperature) and Channel 2 (humidity)"
         }
     ]
 }
