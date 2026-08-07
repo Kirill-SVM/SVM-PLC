@@ -5334,7 +5334,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 const command = this.terminalCommand.value.trim();
                 const body = JSON.stringify({ command: command });
-                const host = window.location.host || '192.168.1.145';
+                const host = window.location.host || 'localhost';
                 const bodyShell = body.replace(/'/g, "'\\'");
                 const curlCmd = `curl -X POST http://${host}/api/command -H "Content-Type: application/json" -d '${bodyShell}'`;
 

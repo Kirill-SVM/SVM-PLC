@@ -1,6 +1,10 @@
 // pio run --target upload  --environment esp32s3_seed  # USB
 // pio run --target uploadfs  --environment esp32s3_seed  # USB
 
+// wenn es nur ein Environment gibt, kann man auch einfach nur pio run --target upload
+// pio run --target upload  
+// pio run --target uploadfs  
+
 
 #include <WiFi.h>
 #include <ETH.h>
@@ -8,6 +12,7 @@
 #include "FS.h"
 #include "LittleFS.h"
 #include <ArduinoJson.h>
+#include <stdlib.h>
 #include <time.h>
 #include <ArduinoOTA.h>
 #include <Preferences.h>
@@ -383,6 +388,7 @@ void setupAPIEndpoints();
 void handleFileUpload();
 void handleFirmwareUpload();
 void handleFilesystemUpload();
+String safeUpdateErrorString();
 
 // HTML Content (compressed/minified version)
 const char* html_content = R"rawliteral(
@@ -407,7 +413,7 @@ void setup() {
   delay(1000);
   
   Serial.println("\n\n======================");
-  Serial.println("WT32-ETH01 PLC Control");
+  Serial.println("SVM PLC Control");
   Serial.println("======================");
   
   pinMode(LED_RED, OUTPUT);
@@ -1133,7 +1139,7 @@ void setupAPIEndpoints() {
   
   // Send generic command
   server.on("/api/command", HTTP_ANY, []() {
-    Serial.println("[WEB] /api/command requested");
+    // Serial.println("[WEB] /api/command requested");
     DynamicJsonDocument request(512);
     DynamicJsonDocument response(2048);  // Increased size for multi-line responses
 
@@ -1153,19 +1159,19 @@ void setupAPIEndpoints() {
     // 2. JSON body or raw plain body
     if (!hasCommand && server.hasArg("plain")) {
       String body = server.arg("plain");
-      Serial.println("[WEB] /api/command body length: " + String(body.length()));
-      Serial.println("[WEB] /api/command body: '" + body + "'");
+      // Serial.println("[WEB] /api/command body length: " + String(body.length()));
+      // Serial.println("[WEB] /api/command body: '" + body + "'");
       DeserializationError jsonError = deserializeJson(request, body);
-      if (jsonError) {
-        Serial.println("[WEB] /api/command JSON parse error: " + String(jsonError.c_str()));
-      } else {
-        Serial.println("[WEB] /api/command JSON parsed OK");
-      }
+      // if (jsonError) {
+      //   Serial.println("[WEB] /api/command JSON parse error: " + String(jsonError.c_str()));
+      // } else {
+      //   Serial.println("[WEB] /api/command JSON parsed OK");
+      // }
 
       if (!jsonError && request.containsKey("command")) {
         command = request["command"].as<String>();
         hasCommand = true;
-        Serial.println("[WEB] /api/command parsed JSON command: '" + command + "'");
+        // Serial.println("[WEB] /api/command parsed JSON command: '" + command + "'");
       } else {
         // Fallback: treat the raw body as the command (convenient for curl/plain text).
         command = body;
@@ -1178,7 +1184,7 @@ void setupAPIEndpoints() {
         }
         hasCommand = command.length() > 0;
         if (hasCommand) {
-          Serial.println("[WEB] /api/command using plain body command: '" + command + "'");
+          // Serial.println("[WEB] /api/command using plain body command: '" + command + "'");
         }
       }
     }
@@ -1197,10 +1203,10 @@ void setupAPIEndpoints() {
         if (plc.isConnected()) {
           // The PLC must be in control mode before raw commands are accepted.
           // The /api/connect path does this implicitly; ensure it here as well.
-          Serial.println("[WEB] /api/command sending to PLC: '" + command + "' timeout=" + String(timeout));
+          // Serial.println("[WEB] /api/command sending to PLC: '" + command + "' timeout=" + String(timeout));
           plcResponse = plc.sendCommand(command, timeout);
-          Serial.println("[WEB] /api/command PLC raw response length: " + String(plcResponse.length()));
-          Serial.println("[WEB] /api/command PLC raw response: '" + plcResponse + "'");
+          // Serial.println("[WEB] /api/command PLC raw response length: " + String(plcResponse.length()));
+          // Serial.println("[WEB] /api/command PLC raw response: '" + plcResponse + "'");
         } else if (simulatorActive) {
           Serial.println("[WEB] /api/command using simulator for: '" + command + "'");
           plcResponse = handleVirtualCommand(command);
@@ -1256,6 +1262,95 @@ void setupAPIEndpoints() {
         response["success"] = false;
         response["message"] = "Missing command parameter or empty body";
       }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Set channel value using query parameters: /api/set?module=1&channel=2&value=3.14
+  server.on("/api/set", HTTP_GET, []() {
+    Serial.println("[WEB] /api/set requested");
+    DynamicJsonDocument response(1024);
+
+    if ((!server.hasArg("module") && !server.hasArg("moduleNo")) ||
+        (!server.hasArg("channel") && !server.hasArg("channelNo")) ||
+        !server.hasArg("value")) {
+      response["success"] = false;
+      response["message"] = "Missing required parameters. Use module (or moduleNo), channel (or channelNo), value";
+      String responseStr;
+      serializeJson(response, responseStr);
+      server.send(200, "application/json", responseStr);
+      return;
+    }
+
+    String moduleArg = server.hasArg("module") ? server.arg("module") : server.arg("moduleNo");
+    String channelArg = server.hasArg("channel") ? server.arg("channel") : server.arg("channelNo");
+    String valueArg = server.arg("value");
+    moduleArg.trim();
+    channelArg.trim();
+    valueArg.trim();
+
+    if (moduleArg.length() == 0 || channelArg.length() == 0 || valueArg.length() == 0) {
+      response["success"] = false;
+      response["message"] = "Parameters module, channel and value must not be empty";
+      String responseStr;
+      serializeJson(response, responseStr);
+      server.send(200, "application/json", responseStr);
+      return;
+    }
+
+    char* moduleEnd = nullptr;
+    long moduleNoLong = strtol(moduleArg.c_str(), &moduleEnd, 10);
+    bool moduleValid = (moduleEnd != moduleArg.c_str() && *moduleEnd == '\0');
+
+    char* valueEnd = nullptr;
+    float setValue = strtof(valueArg.c_str(), &valueEnd);
+    bool valueValid = (valueEnd != valueArg.c_str() && *valueEnd == '\0');
+
+    if (!moduleValid || !valueValid) {
+      response["success"] = false;
+      response["message"] = "Invalid parameter format. module must be integer and value must be numeric";
+      String responseStr;
+      serializeJson(response, responseStr);
+      server.send(200, "application/json", responseStr);
+      return;
+    }
+
+    int moduleNo = (int)moduleNoLong;
+    String plcCommand = "s " + String(moduleNo) + " " + channelArg + " " + String(setValue, 6);
+
+    String plcResponse;
+    bool simulated = false;
+
+    if (plc.isConnected()) {
+      plcResponse = plc.sendCommand(plcCommand, COMMAND_TIMEOUT);
+    } else if (simulatorActive) {
+      Serial.println("[WEB] /api/set using simulator for: '" + plcCommand + "'");
+      plcResponse = handleVirtualCommand(plcCommand);
+      simulated = true;
+    } else {
+      if (!plc.connectToPLC()) {
+        response["success"] = false;
+        response["message"] = "Failed to connect to PLC before sending set command";
+        response["response"] = "ERROR: PLC connection failed";
+        response["command"] = plcCommand;
+        String responseStr;
+        serializeJson(response, responseStr);
+        server.send(200, "application/json", responseStr);
+        return;
+      }
+      plcResponse = plc.sendCommand(plcCommand, COMMAND_TIMEOUT);
+    }
+
+    response["success"] = simulated ? true : !plcResponse.startsWith("ERROR");
+    response["message"] = simulated ? "Simulated set command executed" : (plcResponse.startsWith("ERROR") ? "Set command failed" : "Set command sent successfully");
+    response["command"] = plcCommand;
+    response["response"] = plcResponse;
+    response["moduleNo"] = moduleNo;
+    response["channel"] = channelArg;
+    response["value"] = setValue;
+    response["simulated"] = simulated;
 
     String responseStr;
     serializeJson(response, responseStr);
@@ -2006,6 +2101,11 @@ void handleFileUpload() {
   }
 }
 
+String safeUpdateErrorString() {
+  const char* err = Update.errorString();
+  return (err != nullptr) ? String(err) : String("Unknown update error");
+}
+
 void handleFirmwareUpload() {
   HTTPUpload& upload = server.upload();
 
@@ -2014,13 +2114,13 @@ void handleFirmwareUpload() {
     firmwareUpdateMessage = "";
     Serial.printf("Firmware upload start: %s\n", upload.filename.c_str());
 
-    if (!upload.filename.endsWith(".bin")) {
+    if (upload.filename.length() == 0 || !upload.filename.endsWith(".bin")) {
       firmwareUpdateMessage = "Only .bin firmware files are supported";
       return;
     }
 
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
-      firmwareUpdateMessage = Update.errorString();
+      firmwareUpdateMessage = safeUpdateErrorString();
       return;
     }
   } else if (upload.status == UPLOAD_FILE_WRITE) {
@@ -2028,8 +2128,12 @@ void handleFirmwareUpload() {
       return;
     }
 
+    if (upload.buf == nullptr || upload.currentSize == 0) {
+      return;
+    }
+
     if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
-      firmwareUpdateMessage = Update.errorString();
+      firmwareUpdateMessage = safeUpdateErrorString();
     }
   } else if (upload.status == UPLOAD_FILE_END) {
     if (firmwareUpdateMessage.length() > 0) {
@@ -2040,7 +2144,7 @@ void handleFirmwareUpload() {
       firmwareUpdateReadyToReboot = true;
       firmwareUpdateMessage = "Firmware update completed";
     } else {
-      firmwareUpdateMessage = Update.errorString();
+      firmwareUpdateMessage = safeUpdateErrorString();
     }
   }
 }
@@ -2053,7 +2157,7 @@ void handleFilesystemUpload() {
     filesystemUpdateMessage = "";
     Serial.printf("Filesystem upload start: %s\n", upload.filename.c_str());
 
-    if (!upload.filename.endsWith(".bin")) {
+    if (upload.filename.length() == 0 || !upload.filename.endsWith(".bin")) {
       filesystemUpdateMessage = "Only .bin filesystem image files are supported";
       return;
     }
@@ -2062,7 +2166,7 @@ void handleFilesystemUpload() {
     LittleFS.end();
 
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_SPIFFS)) {
-      filesystemUpdateMessage = Update.errorString();
+      filesystemUpdateMessage = safeUpdateErrorString();
       return;
     }
   } else if (upload.status == UPLOAD_FILE_WRITE) {
@@ -2070,8 +2174,12 @@ void handleFilesystemUpload() {
       return;
     }
 
+    if (upload.buf == nullptr || upload.currentSize == 0) {
+      return;
+    }
+
     if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
-      filesystemUpdateMessage = Update.errorString();
+      filesystemUpdateMessage = safeUpdateErrorString();
     }
   } else if (upload.status == UPLOAD_FILE_END) {
     if (filesystemUpdateMessage.length() > 0) {
@@ -2082,7 +2190,7 @@ void handleFilesystemUpload() {
       filesystemUpdateReadyToReboot = true;
       filesystemUpdateMessage = "Filesystem update completed";
     } else {
-      filesystemUpdateMessage = Update.errorString();
+      filesystemUpdateMessage = safeUpdateErrorString();
     }
   }
 }
