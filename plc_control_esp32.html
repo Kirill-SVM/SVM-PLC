@@ -1937,8 +1937,6 @@
                             <div id="connectionLED" class="connection-led no-communication"></div>
                             <span id="connectionText">No communication</span>
                         </div>
-                        <button id="connectBtn" class="btn-primary btn-compact">Connect</button>
-                        <button id="disconnectBtn" class="btn-danger btn-compact">Disconnect</button>
                         
                         <!-- View Toggle Switch -->
                         <div class="view-toggle-container">
@@ -2318,7 +2316,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     });
                 }
             } else {
-                // Show Configuration
+                    if (this.connectBtn) this.connectBtn.disabled = true;
                 if (hmiView) hmiView.classList.remove('active');
                 if (configView) configView.classList.add('active');
             }
@@ -2443,6 +2441,15 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
         });
 
         function showTab(tabId) {
+            if (tabId === 'calibration' && plcController && plcController.hmiManager && !plcController.hmiManager.isAdmin) {
+                if (typeof showToast === 'function') {
+                    showToast('Admin login required to access Calibration tab.', 'warning', 'Access Restricted');
+                } else {
+                    alert('Admin login required to access Calibration tab.');
+                }
+                tabId = 'modules';
+            }
+
             // Deactivate all sub-tabs and contents
             document.querySelectorAll('.sub-tab').forEach(tab => tab.classList.remove('active'));
             document.querySelectorAll('.sub-tab-content').forEach(content => {
@@ -2540,8 +2547,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.toggleLogBtn = document.getElementById('toggleLogBtn');
                 this.freezeLogBtn = document.getElementById('freezeLogBtn');
                 this.showRuntimeDataCheckbox = document.getElementById('showRuntimeDataCheckbox');
-                this.connectBtn = document.getElementById('connectBtn');
-                this.disconnectBtn = document.getElementById('disconnectBtn');
                 this.modulesContainer = document.getElementById('modulesContainer');
                 this.connectionLED = document.getElementById('connectionLED');
                 this.connectionText = document.getElementById('connectionText');
@@ -2561,10 +2566,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.sendCommandBtn = document.getElementById('sendCommandBtn');
                 
                 this.maxLogEntries = 500;
-
-                // Initial button states
-                this.connectBtn.disabled = false;
-                this.disconnectBtn.disabled = true;
 
                 // Simulator state
                 this.isSimulating = false;
@@ -2770,13 +2771,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
 
             setupEventListeners() {
-                if (this.connectBtn) {
-                    this.connectBtn.addEventListener('click', () => this.connect());
-                }
-                if (this.disconnectBtn) {
-                    this.disconnectBtn.addEventListener('click', () => this.disconnect());
-                }
-                
                 // Setup runtime data checkbox
                 if (this.showRuntimeDataCheckbox) {
                     this.showRuntimeDataCheckbox.addEventListener('change', (e) => {
@@ -3133,8 +3127,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             headerInfo.innerHTML = 'Connected - No communication';
                         }
                     }
-                    if (this.connectBtn) this.connectBtn.disabled = true;
-                    if (this.disconnectBtn) this.disconnectBtn.disabled = false;
                     if (this.loadCalBtn) this.loadCalBtn.disabled = !communicating;
                     if (this.saveCalBtn) this.saveCalBtn.disabled = !communicating;
                     if (this.protocolBtn) this.protocolBtn.disabled = !communicating;
@@ -3143,8 +3135,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 } else {
                     this.connectionLED.className = 'connection-led disconnected';
                     this.connectionText.textContent = 'Not connected';
-                    if (this.connectBtn) this.connectBtn.disabled = false;
-                    if (this.disconnectBtn) this.disconnectBtn.disabled = true;
                     if (this.loadCalBtn) this.loadCalBtn.disabled = true;
                     if (this.saveCalBtn) this.saveCalBtn.disabled = true;
                     if (this.protocolBtn) this.protocolBtn.disabled = true;
@@ -6726,10 +6716,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             const lastActiveTab = plcController.getLastActiveTab();
             showTab(lastActiveTab);
             
-            // Automatisch verbinden, wenn SVMPLC-Port vorhanden
+            // PLC auto-connect is handled on the ESP side.
             setTimeout(() => {
-                if ('serial' in navigator) {
-                    plcController.connect();
+                // Keep UI state in sync after initial page rendering.
+                if (plcController && typeof plcController.refreshConnectionState === 'function') {
+                    plcController.refreshConnectionState(false).catch(() => {});
                 }
             }, 500);
         });

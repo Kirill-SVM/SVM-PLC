@@ -16,9 +16,6 @@ Replace `192.168.12.123` with your ESP32's actual IP address.
 # Test connection
 curl http://192.168.12.123/
 
-# Connect to PLC
-curl -X POST http://192.168.12.123/api/connect -H "Content-Type: application/json" -d "{}"
-
 # Send LIST command
 curl -X POST http://192.168.12.123/api/command -H "Content-Type: application/json" -d '{"command":"list"}'
 ```
@@ -27,9 +24,6 @@ curl -X POST http://192.168.12.123/api/command -H "Content-Type: application/jso
 ```powershell
 # Test connection
 Invoke-RestMethod -Uri "http://192.168.12.123/"
-
-# Connect to PLC
-Invoke-RestMethod -Uri "http://192.168.12.123/api/connect" -Method POST -ContentType "application/json" -Body "{}"
 
 # Send LIST command
 Invoke-RestMethod -Uri "http://192.168.12.123/api/command" -Method POST -ContentType "application/json" -Body '{"command":"list"}'
@@ -67,48 +61,9 @@ Description: Serves the channel list configuration file
 curl http://192.168.12.123/channelList.txt
 ```
 
-### 3. PLC Connection Management
+### 3. PLC Command Interface
 
-#### Connect to PLC
-```
-POST /api/connect
-Content-Type: application/json
-Request Body: {}
-Response: {
-  "success": boolean,
-  "message": string,
-  "plc_info": string (optional)
-}
-Description: Establishes UART connection to PLC
-```
-
-**curl Example:**
-```bash
-curl -X POST http://192.168.12.123/api/connect \
-  -H "Content-Type: application/json" \
-  -d "{}"
-```
-
-#### Disconnect from PLC
-```
-POST /api/disconnect
-Content-Type: application/json
-Request Body: {}
-Response: {
-  "success": boolean,
-  "message": string
-}
-Description: Closes UART connection to PLC
-```
-
-**curl Example:**
-```bash
-curl -X POST http://192.168.12.123/api/disconnect \
-  -H "Content-Type: application/json" \
-  -d "{}"
-```
-
-### 4. PLC Command Interface
+The ESP manages PLC connectivity in the background. Clients only query status and send commands.
 
 #### Send Generic Command
 ```
@@ -148,7 +103,7 @@ curl -X POST http://192.168.12.123/api/command \
   -d '{"command":"S 8 3 0"}'
 ```
 
-### 5. PLC Status and Monitoring
+### 4. PLC Status and Monitoring
 
 #### Get PLC Status
 ```

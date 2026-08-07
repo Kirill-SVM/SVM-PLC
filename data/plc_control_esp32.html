@@ -2315,8 +2315,6 @@
                             <div id="connectionLED" class="connection-led no-communication"></div>
                             <span id="connectionText">No communication</span>
                         </div>
-                        <button id="connectBtn" class="btn-primary btn-compact">Connect</button>
-                        <button id="disconnectBtn" class="btn-danger btn-compact">Disconnect</button>
                         
                         <!-- View Toggle Switch -->
                         <div class="view-toggle-container">
@@ -2760,8 +2758,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             <li><strong>GET /api/status</strong> – Returns the current PLC status and connection state.</li>
                             <li><strong>GET /api/plc/data</strong> – Returns the raw response to the <code>?</code> PLC command.</li>
                             <li><strong>GET /api/data</strong> – Returns parsed PLC data: modules from <code>LIST</code> and channel values from <code>?</code> as JSON.</li>
-                            <li><strong>POST /api/connect</strong> – Connects the PLC client.</li>
-                            <li><strong>POST /api/disconnect</strong> – Disconnects from the PLC.</li>
                             <li><strong>POST /api/command</strong> – Sends a PLC command payload. Also accepts <code>?command=...</code> query parameter or plain-text body.</li>
                             <li><strong>GET /api/set</strong> – Sends a set command in the form <code>s module channel value</code>. Parameters: <code>module</code> or <code>moduleNo</code>, <code>channel</code> or <code>channelNo</code>, <code>value</code>.</li>
                             <li><strong>GET /api/lan/config</strong> and <strong>POST /api/lan/config</strong> – Read or update LAN settings.</li>
@@ -2780,31 +2776,9 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             <li>JSON body: <code>curl -X POST .../api/command -H "Content-Type: application/json" -d '{"command":"*IDN?"}'</code></li>
                         </ul>
                         <p><code>/api/set</code> example format: <code>/api/set?module=1&channel=2&value=3.14</code></p>
-                        <p>If the PLC is not already connected, the endpoint enters control mode automatically before sending the command.</p>
+                        <p>The ESP maintains the PLC connection automatically in the background; clients only monitor status and send commands.</p>
                         <h4>Example curl Commands</h4>
-                        <pre style="background: #f8f9fa; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px;"># Use the current device IP/host from your browser address bar
-HOST="&lt;current-device-ip-or-host&gt;"
-
-curl "http://${HOST}/api/info"
-curl "http://${HOST}/api/status"
-
-# Raw PLC "?" response
-curl "http://${HOST}/api/plc/data"
-
-# Parsed JSON with moduleNo/channelNo
-curl "http://${HOST}/api/data"
-
-# Simplest form: command as URL parameter
-curl "http://${HOST}/api/command?command=*IDN?"
-
-# Multi-word command as URL parameter (URL-encode spaces %20 - get value of module 1 channel 2)
-curl "http://${HOST}/api/command?command=GET%201%202"
-
-# Set value (s module channel value)
-curl "http://${HOST}/api/set?module=1&channel=2&value=3.14"
-
-# JSON body (used by the web UI)
-curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d '{"command":"*IDN?"}'</pre>
+                        <pre id="apiCurlExamples" style="background: #f8f9fa; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px;">Loading curl examples...</pre>
                     </div>
                 </div>
             </div>
@@ -3076,6 +3050,11 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
         });
 
         function showTab(tabId) {
+            if (tabId === 'calibration' && plcController && plcController.hmiManager && !plcController.hmiManager.isAdmin) {
+                showToast('Admin login required to access Calibration tab.', 'warning', 'Access Restricted');
+                tabId = 'modules';
+            }
+
             // Deactivate all sub-tabs and contents
             document.querySelectorAll('.sub-tab').forEach(tab => tab.classList.remove('active'));
             document.querySelectorAll('.sub-tab-content').forEach(content => {
@@ -3114,6 +3093,17 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                 wifiConfig.loadConfig();
                 wifiConfig.loadLanConfig();
             }
+        }
+
+        function renderApiCurlExamples() {
+            const pre = document.getElementById('apiCurlExamples');
+            if (!pre) return;
+
+            const protocol = window.location.protocol || 'http:';
+            const host = window.location.host || window.location.hostname || 'localhost';
+            const base = `${protocol}//${host}`;
+
+            pre.textContent = `# Current device host detected from browser URL\nHOST="${host}"\n\ncurl "${base}/api/info"\ncurl "${base}/api/status"\n\n# Raw PLC "?" response\ncurl "${base}/api/plc/data"\n\n# Parsed JSON with moduleNo/channelNo\ncurl "${base}/api/data"\n\n# Simplest form: command as URL parameter\ncurl "${base}/api/command?command=*IDN?"\n\n# Multi-word command as URL parameter (URL-encode spaces %20 - get value of module 1 channel 2)\ncurl "${base}/api/command?command=GET%201%202"\n\n# Set value (s module channel value)\ncurl "${base}/api/set?module=1&channel=2&value=3.14"\n\n# JSON body (used by the web UI)\ncurl -X POST "${base}/api/command" -H "Content-Type: application/json" -d '{"command":"*IDN?"}'`;
         }
 
         // Toast Notification System
@@ -3683,8 +3673,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                 this.toggleLogBtn = document.getElementById('toggleLogBtn');
                 this.freezeLogBtn = document.getElementById('freezeLogBtn');
                 this.showRuntimeDataCheckbox = document.getElementById('showRuntimeDataCheckbox');
-                this.connectBtn = document.getElementById('connectBtn');
-                this.disconnectBtn = document.getElementById('disconnectBtn');
                 this.modulesContainer = document.getElementById('modulesContainer');
                 this.connectionLED = document.getElementById('connectionLED');
                 this.connectionText = document.getElementById('connectionText');
@@ -3704,10 +3692,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                 this.sendCommandBtn = document.getElementById('sendCommandBtn');
                 
                 this.maxLogEntries = 500;
-
-                // Initial button states
-                if (this.connectBtn) this.connectBtn.disabled = false;
-                if (this.disconnectBtn) this.disconnectBtn.disabled = true;
 
                 // Simulator state
                 this.isSimulating = false;
@@ -3913,13 +3897,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
             }
 
             setupEventListeners() {
-                if (this.connectBtn) {
-                    this.connectBtn.addEventListener('click', () => this.connect());
-                }
-                if (this.disconnectBtn) {
-                    this.disconnectBtn.addEventListener('click', () => this.disconnect());
-                }
-                
                 // Setup runtime data checkbox
                 if (this.showRuntimeDataCheckbox) {
                     this.showRuntimeDataCheckbox.addEventListener('change', (e) => {
@@ -4046,54 +4023,15 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                     }
 
                     this.isConnecting = true;
-                    this.connectBtn.disabled = true;
+                    if (this.connectBtn) this.connectBtn.disabled = true;
 
-                    this.log('Connecting to PLC via SVM-PLC...');
-
-                    // Use HTTP API to connect
-                    const response = await fetch('/api/connect', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'}
-                    });
-                    
-                    if (!response.ok) {
-                        throw new Error(`Connection failed: ${response.status}`);
+                    this.log('Manual connect is disabled. ESP manages PLC connection automatically.');
+                    const connected = await this.refreshConnectionState(false);
+                    if (connected) {
+                        this.log('PLC already connected and status refreshed');
+                    } else {
+                        this.log('PLC is offline, waiting for ESP background reconnect');
                     }
-                    
-                    const result = await response.json();
-                    
-                    if (!result.success) {
-                        throw new Error(result.message || 'Connection failed');
-                    }
-
-                    await this.refreshConnectionState();
-                    this.log('Verbindung hergestellt');
-
-                    // Clear simulator running state when real hardware connects
-                    this.saveSimulatorStateToLocalStorage(false);
-                    
-                    // Notify HMI of connection
-                    if (this.hmiManager) {
-                        this.hmiManager.onConnect();
-                    }
-
-                    // Start communication monitoring
-                    this.startCommunicationMonitoring();
-
-                    // PLC Informationen abrufen
-                    await this.getPLCInfo();
-                    await this.getModuleList();
-
-                    // Initialize with no channel list - user can load one manually
-                    this.channelList = [];
-                    this.isChannelListCompatible = false;
-                    this.updateChannelListStatus('Not loaded', 'info');
-
-                    // Keep the current active tab, don't force modules tab
-                    // (The tab is already set from page load initialization)
-
-                    // Zyklisches Polling starten
-                    this.startPolling();
 
                 } catch (error) {
                     this.log(`Verbindungsfehler: ${error.message}`);
@@ -4104,13 +4042,8 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
             }
 
             async disconnect() {
-                await this.cleanup();
-                this.updateConnectionStatus(false);
-                this.log('Verbindung getrennt');
-                
-                // Clear simulator running state when deliberately disconnecting real hardware
-                // This prevents auto-starting simulator immediately after manual disconnect
-                this.saveSimulatorStateToLocalStorage(false);
+                this.log('Manual disconnect is disabled. ESP manages PLC connection automatically.');
+                await this.refreshConnectionState(false);
             }
 
             async cleanup() {
@@ -4123,16 +4056,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                     return; // stopSimulator handles everything for virtual mode
                 }
 
-                // HTTP API disconnect
-                try {
-                    await fetch('/api/disconnect', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'}
-                    });
-                } catch (e) {
-                    // Ignore disconnect errors
-                }
-                
                 // Notify HMI of disconnection
                 if (this.hmiManager) {
                     this.hmiManager.onDisconnect();
@@ -4181,15 +4104,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                         this.lastCommunication = Date.now();
                     }
 
-                    // If the device reports not connected, optionally try a one-shot auto-connect
-                    // unless we are running the local simulator.
-                    if (!connected && autoConnectIfOffline && !this.isSimulating && !this.isConnecting) {
-                        this.log('PLC offline - attempting auto-connect...');
-                        this.connect().catch(error => {
-                            console.warn('Auto-connect failed:', error);
-                        });
-                    }
-
                     return connected;
                 } catch (error) {
                     console.warn('Failed to refresh PLC connection state:', error);
@@ -4218,8 +4132,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                             headerInfo.innerHTML = 'Connected - No communication';
                         }
                     }
-                    if (this.connectBtn) this.connectBtn.disabled = true;
-                    if (this.disconnectBtn) this.disconnectBtn.disabled = false;
                     if (this.loadCalBtn) this.loadCalBtn.disabled = !communicating;
                     if (this.saveCalBtn) this.saveCalBtn.disabled = !communicating;
                     if (this.protocolBtn) this.protocolBtn.disabled = !communicating;
@@ -4228,8 +4140,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
                 } else {
                     this.connectionLED.className = 'connection-led disconnected';
                     this.connectionText.textContent = 'Not connected';
-                    if (this.connectBtn) this.connectBtn.disabled = false;
-                    if (this.disconnectBtn) this.disconnectBtn.disabled = true;
                     if (this.loadCalBtn) this.loadCalBtn.disabled = true;
                     if (this.saveCalBtn) this.saveCalBtn.disabled = true;
                     if (this.protocolBtn) this.protocolBtn.disabled = true;
@@ -7790,11 +7700,10 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
         let plcController;
         document.addEventListener('DOMContentLoaded', () => {
             plcController = new PLCController();
+            renderApiCurlExamples();
 
-            // First refresh the connection state. If the device is not connected,
-            // trigger an automatic one-shot connect attempt (unless the user is
-            // running the local simulator).
-            plcController.refreshConnectionState(true).catch(() => {});
+            // Refresh connection state; PLC auto-connect is handled on the ESP side.
+            plcController.refreshConnectionState(false).catch(() => {});
             
             // Setup admin button event listeners with proper error handling
             const adminLoginBtn = document.getElementById('adminLoginBtn');
@@ -7844,9 +7753,6 @@ curl -X POST "http://${HOST}/api/command" -H "Content-Type: application/json" -d
             setTimeout(() => {
                 // Periodic refresh only; auto-connect is handled once on startup.
                 plcController.refreshConnectionState(false).catch(() => {});
-                if ('serial' in navigator) {
-                    plcController.connect();
-                }
             }, 500);
         });
 

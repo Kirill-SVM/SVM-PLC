@@ -450,8 +450,11 @@ void setup() {
   setupWebServer();
   
   server.begin();
-  plcStartupWaitingForClient = true;
-  Serial.println("Waiting for web client before starting PLC auto-connect...");
+  plcStartupWaitingForClient = false;
+  plcStartupRetryActive = true;
+  plcStartupRetryDeadline = millis() + PLC_STARTUP_RETRY_WINDOW;
+  plcStartupRetryLastAttempt = 0;
+  Serial.println("Starting PLC auto-connect retries immediately...");
   delay(3000);
   
   Serial.println("\n======================");
@@ -1100,43 +1103,6 @@ String handleVirtualCommand(String command) {
 }
 
 void setupAPIEndpoints() {
-  // Connect to PLC
-  server.on("/api/connect", HTTP_POST, []() {
-    Serial.println("[WEB] /api/connect requested");
-    DynamicJsonDocument response(512);
-    
-    bool success = plc.connectToPLC();
-    response["success"] = success;
-    
-    if (success) {
-      response["message"] = "Connected to PLC successfully";
-      String plcInfo = plc.sendCommand("*IDN?", 3000);
-      if (plcInfo.length() > 0 && !plcInfo.startsWith("ERROR")) {
-        response["plc_info"] = plcInfo;
-      }
-    } else {
-      response["message"] = "Failed to connect to PLC";
-    }
-    
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-  
-  // Disconnect from PLC
-  server.on("/api/disconnect", HTTP_POST, []() {
-    Serial.println("[WEB] /api/disconnect requested");
-    plc.disconnectFromPLC();
-    
-    DynamicJsonDocument response(256);
-    response["success"] = true;
-    response["message"] = "Disconnected from PLC";
-    
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-  
   // Send generic command
   server.on("/api/command", HTTP_ANY, []() {
     // Serial.println("[WEB] /api/command requested");
@@ -1202,7 +1168,6 @@ void setupAPIEndpoints() {
 
         if (plc.isConnected()) {
           // The PLC must be in control mode before raw commands are accepted.
-          // The /api/connect path does this implicitly; ensure it here as well.
           // Serial.println("[WEB] /api/command sending to PLC: '" + command + "' timeout=" + String(timeout));
           plcResponse = plc.sendCommand(command, timeout);
           // Serial.println("[WEB] /api/command PLC raw response length: " + String(plcResponse.length()));
@@ -1426,7 +1391,6 @@ void setupAPIEndpoints() {
     response["success"] = true;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
-    response["last_response"] = lastPlcResponse;
 
     if (plc.isConnected()) {
       String plcData = plc.sendCommand("?", 5000);
@@ -2220,23 +2184,12 @@ void loop() {
   if (!plc.isConnected()) {
     unsigned long now = millis();
 
-    if (plcStartupWaitingForClient) {
-      WiFiClient client = server.client();
-      if (client) {
-        plcStartupWaitingForClient = false;
-        plcStartupRetryActive = true;
-        plcStartupRetryDeadline = millis() + PLC_STARTUP_RETRY_WINDOW;
-        plcStartupRetryLastAttempt = 0;
-        Serial.println("Web client connected; starting PLC auto-connect retries...");
-      }
-    }
-
     if (plcStartupRetryActive && now < plcStartupRetryDeadline &&
         now - plcStartupRetryLastAttempt > PLC_STARTUP_RETRY_INTERVAL) {
       plcStartupRetryLastAttempt = now;
       Serial.println("Attempting PLC startup auto-connect...");
       plc.autoConnect();
-    } else if (!plcStartupWaitingForClient && !plcStartupRetryActive &&
+    } else if (!plcStartupRetryActive &&
                now - lastAutoConnectAttempt > AUTO_CONNECT_RETRY_INTERVAL) {
       lastAutoConnectAttempt = now;
       Serial.println("Attempting PLC auto-reconnect...");

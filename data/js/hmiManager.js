@@ -38,12 +38,13 @@ class HMIManager {
         if (adminSession === 'true') {
             this.isAdmin = true;
             console.log('HMIManager: Admin session active');
-            // Update button state after page loads
-            setTimeout(() => this.updateAdminButtons(), 100);
         } else {
             this.isAdmin = false;
             console.log('HMIManager: No admin session - starting as regular user');
         }
+
+        // Always update visibility after the page has built the tab/header controls.
+        setTimeout(() => this.updateAdminButtons(), 100);
     }
 
     /**
@@ -224,6 +225,13 @@ class HMIManager {
         if (calibrationTab) {
             calibrationTab.style.display = this.isAdmin ? 'inline-block' : 'none';
             console.log(`HMIManager: Calibration tab ${this.isAdmin ? 'shown' : 'hidden'}`);
+
+            if (!this.isAdmin) {
+                const calibrationContent = document.getElementById('calibration-tab');
+                if (calibrationContent && calibrationContent.classList.contains('active') && typeof window.showTab === 'function') {
+                    window.showTab('modules');
+                }
+            }
         } else {
             console.warn('HMIManager: Calibration tab not found in DOM');
         }
