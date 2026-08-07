@@ -131,6 +131,24 @@ Description: Returns current PLC connection status and module data
 curl http://192.168.12.123/api/status
 ```
 
+#### Get Channel List Status
+```
+GET /api/channel-list/status
+Content-Type: application/json
+Response: {
+  "success": boolean,
+  "loaded": boolean,
+  "entries": number,
+  "file_exists": boolean
+}
+Description: Returns current backend channel-list load status from /channelList.txt
+```
+
+**curl Example:**
+```bash
+curl http://192.168.12.123/api/channel-list/status
+```
+
 #### Get System Information
 ```
 GET /api/info

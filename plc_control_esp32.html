@@ -3373,15 +3373,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             String(e.Channel).trim() === String(ch.channel).trim();
                     });
 
-                    // Extract clean type from channelList (e.g., "AI 0-10V" -> "AI")
-                    let cleanType = ch.type;
-                    if (clEntry && clEntry.Type) {
-                        const typeMatch = clEntry.Type.match(/^(AI|AO|DI|DO)/i);
-                        if (typeMatch) {
-                            cleanType = typeMatch[1].toUpperCase();
-                        }
-                    }
-
                     // Debug unit assignment
                     const finalUnit = clEntry && clEntry.Unit ? clEntry.Unit : (ch.unit || '');
                     if (clEntry) {
@@ -3391,12 +3382,12 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     return {
                         channel: ch.channel,
                         name: clEntry && clEntry.Name ? clEntry.Name : ch.name,
-                        type: cleanType,
+                        type: ch.type,
                         unit: finalUnit,
                         offset: clEntry && clEntry.Offset ? parseFloat(clEntry.Offset) : 0,
                         scale: clEntry && clEntry.Scale ? parseFloat(clEntry.Scale) : 1,
-                        readonly: clEntry && clEntry.Comment && clEntry.Comment.includes('nicht über Befehle geschrieben') ? true : (ch.readonly || false),
-                        information: clEntry && clEntry.Information ? clEntry.Information : ''
+                        readonly: ch.readonly || false,
+                        information: ''
                     };
                 });
             }
@@ -3471,12 +3462,14 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 // Parse Modulname um Typ und Anzahl zu extrahieren
                 const patterns = {
-                    // Analoge Eingänge: AI8_0_10V, AI4_4_20mA, etc.
+                    // Analoge Eingänge: AI8_0-10V, AI4_4-20MA, etc.
                     AI: /^AI(\d+)_/,
-                    // Analoge Ausgänge: AO4_0_10V, AO2_4_20mA, etc.
+                    // Analoge Ausgänge: AO4_0-10V, AO2_4-20MA, etc.
                     AO: /^AO(\d+)_/,
                     // Digitale Ausgänge: DO8, DO16, DO2_FUSE, etc.
-                    DO: /^DO(\d+)/
+                    DO: /^DO(\d+)/,
+                    // Miscellaneous Inputs: MI8-CT, MI8-CT_SEC, MI8-SERIAL, etc.
+                    MI: /^MI(\d+)-/
                 };
 
                 // Generate channels based on module type
@@ -3490,11 +3483,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             if (type.includes('A')) {
                                 if (type === 'AI') {
                                     // AI modules: check if it's voltage (0-10V) or current (4-20mA) based on module name
-                                    unit = moduleName.includes('0_10V') ? 'V' : 'mA';
+                                    unit = moduleName.includes('0-10V') ? 'V' : 'mA';
                                 } else if (type === 'AO') {
                                     // AO modules: check module name pattern for voltage or current
-                                    // Look for patterns like AO4_0_10V or AO4_0_20MA
-                                    if (moduleName.includes('0_10V')) {
+                                    // Look for patterns like AO4_0-10V or AO4_0-20MA
+                                    if (moduleName.includes('0-10V')) {
                                         unit = 'V';
                                     } else if (moduleName.includes('0_20MA') || moduleName.includes('4_20MA')) {
                                         unit = 'mA';
@@ -3513,7 +3506,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             });
                         }
                         break;
-                    }
                 }
 
                 return channels;
@@ -3607,9 +3599,9 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 // Debug logging
                 this.log(`AO Debug: Module=${moduleId}, Channel=${channel}, UserValue=${userValue}, Offset=${offset}, Scale=${scale}, ChannelListLoaded=${isChannelListLoaded}`);
 
-                // Skalierung: In fallback mode physValue = userValue, otherwise use offset + (userValue * scale / 100)
-                const physValue = isChannelListLoaded ? (offset + (userValue * scale / 100)) : userValue;
-                const maxValue = isChannelListLoaded ? 100 : 999999; // Higher limit in fallback mode
+                // Linear scaling: raw PLC value = offset + (scaled user value * scale)
+                const physValue = isChannelListLoaded ? (offset + (userValue * scale)) : userValue;
+                const maxValue = 999999;
 
                 this.log(`AO Debug: PhysValue=${physValue}, MaxValue=${maxValue}`);
 
@@ -3895,7 +3887,12 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         // Store the raw value in the channel object for graph recording
                         channel.value = value;
                         if (channel.type.includes('A')) {
-                            channel.scaledValue = parseFloat(value);
+                            const rawNumeric = parseFloat(value);
+                            if (Number.isFinite(rawNumeric)) {
+                                const offset = Number.isFinite(parseFloat(channel.offset)) ? parseFloat(channel.offset) : 0;
+                                const scale = Number.isFinite(parseFloat(channel.scale)) ? parseFloat(channel.scale) : 1;
+                                channel.scaledValue = scale !== 0 ? ((rawNumeric - offset) / scale) : rawNumeric;
+                            }
                         }
 
                         const elementId = `value-${module.id}-${channel.channel}`;
@@ -3915,11 +3912,19 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                                 }
                             } else if (channel.type.includes('A')) {
                                 // Analogwert
-                                element.textContent = `${parseFloat(value).toFixed(2)}`;
+                                const floatValue = parseFloat(value);
+                                element.textContent = Number.isFinite(floatValue) ? this.formatRawScaledValue(floatValue, channel) : 'raw: - | scaled: -';
                                 // Update calibration view for analog channels
                                 const calValue = document.getElementById(`cal-value-${module.id}-${channel.channel}`);
                                 if (calValue) {
-                                    calValue.textContent = `Value: ${parseFloat(value).toFixed(2)} ${channel.unit}`;
+                                    if (Number.isFinite(floatValue)) {
+                                        const offset = Number.isFinite(parseFloat(channel.offset)) ? parseFloat(channel.offset) : 0;
+                                        const scale = Number.isFinite(parseFloat(channel.scale)) ? parseFloat(channel.scale) : 1;
+                                        const scaledValue = scale !== 0 ? ((floatValue - offset) / scale) : floatValue;
+                                        calValue.textContent = `Raw: ${floatValue.toFixed(2)}, Scaled: ${scaledValue.toFixed(2)} ${channel.unit || ''}`;
+                                    } else {
+                                        calValue.textContent = 'Raw: -, Scaled: -';
+                                    }
                                 }
                             } else {
                                 // Digitalwert
@@ -4047,8 +4052,10 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             updateAnalogOutput(moduleId, channel, value) {
                 // Aktuellen Wert in der Anzeige setzen
                 const valueElement = document.getElementById(`value-${moduleId}-${channel}`);
+                const module = this.modules.find(m => m.id === moduleId);
+                const channelConfig = module ? module.channels.find(ch => ch.channel === channel) : null;
                 if (valueElement) {
-                    valueElement.textContent = value.toFixed(2);
+                    valueElement.textContent = this.formatRawScaledValue(value, channelConfig);
                 }
 
                 // Eingabefeld aktualisieren (falls nicht gerade editiert wird)
@@ -4057,9 +4064,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     // Get scaling data from module channels
                     let offset = 0, scale = 1;
                     let isChannelListLoaded = false;
-                    const module = this.modules.find(m => m.id === moduleId);
                     if (module) {
-                        const channelConfig = module.channels.find(ch => ch.channel === channel);
                         if (channelConfig) {
                             offset = channelConfig.offset || 0;
                             scale = channelConfig.scale || 1;
@@ -4067,22 +4072,37 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             isChannelListLoaded = this.shouldUseChannelList();
                         }
                     }
-                    // Rückrechnung: In fallback mode userValue = physValue, otherwise userValue = (physValue - offset) * 100 / scale
-                    const userValue = isChannelListLoaded ? ((value - offset) * 100 / scale) : value;
+                    // Inverse linear scaling: scaled user value = (raw PLC value - offset) / scale
+                    const userValue = isChannelListLoaded && scale !== 0 ? ((value - offset) / scale) : value;
                     input.value = userValue.toFixed(2);
                 }
 
                 // Update calibration view for analog output channels
-                const module = this.modules.find(m => m.id === moduleId);
                 if (module) {
-                    const channelConfig = module.channels.find(ch => ch.channel === channel);
                     if (channelConfig) {
                         const calValue = document.getElementById(`cal-value-${moduleId}-${channel}`);
                         if (calValue) {
-                            calValue.textContent = `Value: ${value.toFixed(2)} ${channelConfig.unit}`;
+                            const offset = Number.isFinite(parseFloat(channelConfig.offset)) ? parseFloat(channelConfig.offset) : 0;
+                            const scale = Number.isFinite(parseFloat(channelConfig.scale)) ? parseFloat(channelConfig.scale) : 1;
+                            const scaledValue = scale !== 0 ? ((value - offset) / scale) : value;
+                            calValue.textContent = `Raw: ${value.toFixed(2)}, Scaled: ${scaledValue.toFixed(2)} ${channelConfig.unit || ''}`;
                         }
                     }
                 }
+            }
+
+            formatRawScaledValue(rawValue, channelConfig) {
+                const rawNumeric = parseFloat(rawValue);
+                if (!Number.isFinite(rawNumeric)) {
+                    return 'raw: - | scaled: -';
+                }
+
+                const offset = channelConfig && Number.isFinite(parseFloat(channelConfig.offset)) ? parseFloat(channelConfig.offset) : 0;
+                const scale = channelConfig && Number.isFinite(parseFloat(channelConfig.scale)) ? parseFloat(channelConfig.scale) : 1;
+                const scaledNumeric = scale !== 0 ? ((rawNumeric - offset) / scale) : rawNumeric;
+                const unitSuffix = channelConfig && channelConfig.unit ? ` ${channelConfig.unit}` : '';
+
+                return `raw: ${rawNumeric.toFixed(2)} | scaled: ${scaledNumeric.toFixed(2)}${unitSuffix}`;
             }
 
             // Get the last active tab from localStorage, or return default
@@ -4700,7 +4720,9 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             updateAnalogValue(moduleId, channel, value) {
                 const valueElement = document.getElementById(`value-${moduleId}-${channel}`);
                 if (valueElement) {
-                    valueElement.textContent = value;
+                    const module = this.modules.find(m => m.id === moduleId);
+                    const channelConfig = module ? module.channels.find(ch => ch.channel === channel) : null;
+                    valueElement.textContent = this.formatRawScaledValue(value, channelConfig);
                 }
             }
             
@@ -5046,6 +5068,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                                     cell.style.backgroundColor = '#d1ecf1';
                                     break;
                             }
+
+                            // Runtime type is always hardware-derived; CSV type is informational only.
+                            cell.style.opacity = '0.6';
+                            cell.style.fontStyle = 'italic';
+                            cell.title = 'Type is hardware-defined at runtime and not applied from channelList';
                         }
 
                         row.appendChild(cell);
@@ -6445,10 +6472,30 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             headers.forEach((header, index) => {
                                 obj[header] = values[index].replace(/"/g, '').trim();
                             });
-                            result.push(obj);
+
+                            // Keep only valid channel rows. Empty/invalid Module/Channel
+                            // entries create blank lines in UI and cannot be mapped.
+                            const moduleNo = parseInt(String(obj.Module || '').trim(), 10);
+                            const channelNo = parseInt(String(obj.Channel || '').trim(), 10);
+                            if (Number.isFinite(moduleNo) && Number.isFinite(channelNo)) {
+                                obj.Module = String(moduleNo);
+                                obj.Channel = String(channelNo);
+                                result.push(obj);
+                            }
                         }
                     }
                 }
+
+                // Stable ordering improves readability after partial auto-fill.
+                result.sort((a, b) => {
+                    const moduleA = parseInt(String(a.Module || '0'), 10);
+                    const moduleB = parseInt(String(b.Module || '0'), 10);
+                    if (moduleA !== moduleB) return moduleA - moduleB;
+                    const channelA = parseInt(String(a.Channel || '0'), 10);
+                    const channelB = parseInt(String(b.Channel || '0'), 10);
+                    return channelA - channelB;
+                });
+
                 return result;
             }
 

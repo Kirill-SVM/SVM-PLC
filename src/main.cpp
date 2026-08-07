@@ -86,6 +86,22 @@ bool plcStartupWaitingForClient = true;
 unsigned long plcStartupRetryDeadline = 0;
 unsigned long plcStartupRetryLastAttempt = 0;
 bool simulatorActive = false;
+
+struct ChannelListEntry {
+  int moduleNo;
+  int channelNo;
+  String type;
+  String name;
+  String unit;
+  float offset;
+  float scale;
+};
+
+std::vector<ChannelListEntry> channelListEntries;
+bool channelListLoaded = false;
+File channelListUploadFile;
+bool channelListUploadAccepted = false;
+
 #define WIFI_CHECK_INTERVAL 10000      // Check WiFi every 10 seconds
 #define WIFI_RECONNECT_INTERVAL 30000   // Wait 30 seconds between reconnect attempts
 #define AUTO_CONNECT_RETRY_INTERVAL 30000
@@ -389,6 +405,8 @@ void handleFileUpload();
 void handleFirmwareUpload();
 void handleFilesystemUpload();
 String safeUpdateErrorString();
+bool loadChannelListEntries();
+const ChannelListEntry* findChannelListEntry(int moduleNo, int channelNo);
 
 // HTML Content (compressed/minified version)
 const char* html_content = R"rawliteral(
@@ -431,6 +449,7 @@ void setup() {
     return;
   }
   Serial.println("LittleFS initialized successfully");
+  loadChannelListEntries();
   
   // Initialize PLC communication
   Serial.println("Initializing PLC serial...");
@@ -578,6 +597,174 @@ String getNetworkModeName() {
     return "ethernet";
   }
   return "wifi";
+}
+
+bool parseIntStrict(const String& input, int& outValue) {
+  String tmp = input;
+  tmp.trim();
+  if (tmp.length() == 0) return false;
+
+  char* endPtr = nullptr;
+  long parsed = strtol(tmp.c_str(), &endPtr, 10);
+  if (endPtr == tmp.c_str() || *endPtr != '\0') return false;
+
+  outValue = (int)parsed;
+  return true;
+}
+
+bool parseFloatStrict(const String& input, float& outValue) {
+  String tmp = input;
+  tmp.trim();
+  if (tmp.length() == 0) return false;
+
+  char* endPtr = nullptr;
+  float parsed = strtof(tmp.c_str(), &endPtr);
+  if (endPtr == tmp.c_str() || *endPtr != '\0') return false;
+
+  outValue = parsed;
+  return true;
+}
+
+void parseCsvLine(const String& line, std::vector<String>& fields) {
+  fields.clear();
+  String current = "";
+  bool inQuotes = false;
+
+  for (int i = 0; i < line.length(); i++) {
+    char c = line.charAt(i);
+    if (c == '"') {
+      inQuotes = !inQuotes;
+    } else if (c == ',' && !inQuotes) {
+      current.trim();
+      if (current.startsWith("\"") && current.endsWith("\"") && current.length() >= 2) {
+        current = current.substring(1, current.length() - 1);
+      }
+      fields.push_back(current);
+      current = "";
+    } else {
+      current += c;
+    }
+  }
+
+  current.trim();
+  if (current.startsWith("\"") && current.endsWith("\"") && current.length() >= 2) {
+    current = current.substring(1, current.length() - 1);
+  }
+  fields.push_back(current);
+}
+
+bool loadChannelListEntries() {
+  channelListEntries.clear();
+  channelListLoaded = false;
+
+  if (!LittleFS.exists("/channelList.txt")) {
+    Serial.println("[CFG] /channelList.txt not found");
+    return false;
+  }
+
+  File file = LittleFS.open("/channelList.txt", "r");
+  if (!file) {
+    Serial.println("[CFG] Failed to open /channelList.txt");
+    return false;
+  }
+
+  String headerLine = file.readStringUntil('\n');
+  headerLine.replace("\r", "");
+  headerLine.trim();
+  if (headerLine.length() == 0) {
+    file.close();
+    Serial.println("[CFG] /channelList.txt has no header");
+    return false;
+  }
+
+  std::vector<String> headers;
+  parseCsvLine(headerLine, headers);
+
+  int moduleIdx = -1;
+  int channelIdx = -1;
+  int typeIdx = -1;
+  int nameIdx = -1;
+  int unitIdx = -1;
+  int offsetIdx = -1;
+  int scaleIdx = -1;
+
+  for (size_t i = 0; i < headers.size(); i++) {
+    String key = headers[i];
+    key.trim();
+    key.toLowerCase();
+
+    if (key == "module") moduleIdx = (int)i;
+    else if (key == "channel") channelIdx = (int)i;
+    else if (key == "type") typeIdx = (int)i;
+    else if (key == "name") nameIdx = (int)i;
+    else if (key == "unit") unitIdx = (int)i;
+    else if (key == "offset") offsetIdx = (int)i;
+    else if (key == "scale") scaleIdx = (int)i;
+  }
+
+  if (moduleIdx < 0 || channelIdx < 0) {
+    file.close();
+    Serial.println("[CFG] /channelList.txt missing required Module/Channel columns");
+    return false;
+  }
+
+  while (file.available()) {
+    String line = file.readStringUntil('\n');
+    line.replace("\r", "");
+    line.trim();
+    if (line.length() == 0) continue;
+
+    std::vector<String> cols;
+    parseCsvLine(line, cols);
+
+    int requiredIdx = moduleIdx > channelIdx ? moduleIdx : channelIdx;
+    if ((int)cols.size() <= requiredIdx) continue;
+
+    int moduleNo = 0;
+    int channelNo = 0;
+    if (!parseIntStrict(cols[moduleIdx], moduleNo) || !parseIntStrict(cols[channelIdx], channelNo)) {
+      continue;
+    }
+
+    ChannelListEntry entry;
+    entry.moduleNo = moduleNo;
+    entry.channelNo = channelNo;
+    entry.type = (typeIdx >= 0 && typeIdx < (int)cols.size()) ? cols[typeIdx] : "";
+    entry.name = (nameIdx >= 0 && nameIdx < (int)cols.size()) ? cols[nameIdx] : "";
+    entry.unit = (unitIdx >= 0 && unitIdx < (int)cols.size()) ? cols[unitIdx] : "";
+    entry.offset = 0.0f;
+    entry.scale = 1.0f;
+
+    if (offsetIdx >= 0 && offsetIdx < (int)cols.size()) {
+      float parsedOffset = 0.0f;
+      if (parseFloatStrict(cols[offsetIdx], parsedOffset)) {
+        entry.offset = parsedOffset;
+      }
+    }
+
+    if (scaleIdx >= 0 && scaleIdx < (int)cols.size()) {
+      float parsedScale = 1.0f;
+      if (parseFloatStrict(cols[scaleIdx], parsedScale)) {
+        entry.scale = parsedScale;
+      }
+    }
+
+    channelListEntries.push_back(entry);
+  }
+
+  file.close();
+  channelListLoaded = !channelListEntries.empty();
+  Serial.println("[CFG] Loaded channelList entries: " + String(channelListEntries.size()));
+  return channelListLoaded;
+}
+
+const ChannelListEntry* findChannelListEntry(int moduleNo, int channelNo) {
+  for (size_t i = 0; i < channelListEntries.size(); i++) {
+    if (channelListEntries[i].moduleNo == moduleNo && channelListEntries[i].channelNo == channelNo) {
+      return &channelListEntries[i];
+    }
+  }
+  return nullptr;
 }
 
 void loadLanConfig() {
@@ -1283,7 +1470,27 @@ void setupAPIEndpoints() {
     }
 
     int moduleNo = (int)moduleNoLong;
-    String plcCommand = "s " + String(moduleNo) + " " + channelArg + " " + String(setValue, 6);
+    float plcValue = setValue;
+    bool scalingApplied = false;
+
+    int channelNo = 0;
+    if (parseIntStrict(channelArg, channelNo) && channelListLoaded) {
+      const ChannelListEntry* entry = findChannelListEntry(moduleNo, channelNo);
+      if (entry != nullptr) {
+        String typeUpper = entry->type;
+        typeUpper.toUpperCase();
+
+        // Convert scaled user setpoint to raw PLC value for analog outputs.
+        if (typeUpper.startsWith("AO")) {
+          if (entry->scale != 0.0f) {
+            plcValue = (setValue - entry->offset) / entry->scale;
+            scalingApplied = true;
+          }
+        }
+      }
+    }
+
+    String plcCommand = "s " + String(moduleNo) + " " + channelArg + " " + String(plcValue, 6);
 
     String plcResponse;
     bool simulated = false;
@@ -1315,6 +1522,8 @@ void setupAPIEndpoints() {
     response["moduleNo"] = moduleNo;
     response["channel"] = channelArg;
     response["value"] = setValue;
+    response["plc_value"] = plcValue;
+    response["scaling_applied"] = scalingApplied;
     response["simulated"] = simulated;
 
     String responseStr;
@@ -1649,10 +1858,11 @@ void setupAPIEndpoints() {
     };
 
     // Helper: add channel object to array
-    auto addChannel = [&](JsonArray& channelsArray, const String& moduleName, const String& nameUpper,
+    auto addChannel = [&](JsonArray& channelsArray, int moduleId, const String& moduleName, const String& nameUpper,
                          const String& channelType, const String& unit, int valueIndex, const String& valueStr) {
       JsonObject chObj = channelsArray.createNestedObject();
-      chObj["channelNo"] = valueIndex + 1;
+      int channelNo = valueIndex + 1;
+      chObj["channelNo"] = channelNo;
       chObj["value"] = valueStr;
 
       if (moduleName == "Controller") {
@@ -1675,6 +1885,22 @@ void setupAPIEndpoints() {
         chObj["type"] = channelType;
         chObj["name"] = channelType + String(valueIndex + 1);
         chObj["unit"] = unit;
+      }
+
+      if (channelListLoaded) {
+        const ChannelListEntry* entry = findChannelListEntry(moduleId, channelNo);
+        if (entry != nullptr) {
+          if (entry->name.length() > 0) chObj["name"] = entry->name;
+          if (entry->unit.length() > 0) chObj["unit"] = entry->unit;
+
+          chObj["offset"] = entry->offset;
+          chObj["scale"] = entry->scale;
+
+          float rawNumeric = 0.0f;
+          if (parseFloatStrict(valueStr, rawNumeric)) {
+            chObj["scaled_value"] = entry->offset + (rawNumeric * entry->scale);
+          }
+        }
       }
     };
 
@@ -1716,14 +1942,14 @@ void setupAPIEndpoints() {
         String valueStr = line.substring(tabPos, tabEnd);
         valueStr.trim();
         tabPos = tabEnd + 1;
-        addChannel(channelsArray, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
+        addChannel(channelsArray, moduleId, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
         valueIndex++;
       }
       // Last value
       if (tabPos < line.length() && valueIndex < channelCount) {
         String valueStr = line.substring(tabPos);
         valueStr.trim();
-        addChannel(channelsArray, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
+        addChannel(channelsArray, moduleId, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
       }
     }
 
@@ -1762,6 +1988,19 @@ void setupAPIEndpoints() {
       }
     }
     
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Get channel list load status
+  server.on("/api/channel-list/status", HTTP_GET, []() {
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    response["loaded"] = channelListLoaded;
+    response["entries"] = (int)channelListEntries.size();
+    response["file_exists"] = LittleFS.exists("/channelList.txt");
+
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
@@ -2043,25 +2282,43 @@ void handleFileUpload() {
   
   if (upload.status == UPLOAD_FILE_START) {
     Serial.printf("Upload Start: %s\n", upload.filename.c_str());
-    
-    if (upload.filename.endsWith(".txt") || upload.filename.endsWith(".csv")) {
-      // Open file for writing
-      File file = LittleFS.open("/channelList.txt", "w");
-      if (!file) {
-        // Serial.println("Failed to open file for upload");
+
+    channelListUploadAccepted = false;
+    if (channelListUploadFile) {
+      channelListUploadFile.close();
+    }
+
+    String lowerName = upload.filename;
+    lowerName.toLowerCase();
+    if (lowerName.endsWith(".txt") || lowerName.endsWith(".csv")) {
+      channelListUploadFile = LittleFS.open("/channelList.txt", "w");
+      if (!channelListUploadFile) {
+        Serial.println("[UPLOAD] Failed to open /channelList.txt for write");
         return;
       }
-      file.close();
+      channelListUploadAccepted = true;
+      Serial.println("[UPLOAD] Replacing /channelList.txt");
     }
   } else if (upload.status == UPLOAD_FILE_WRITE) {
-    // Write uploaded data to file
-    File file = LittleFS.open("/channelList.txt", "a");
-    if (file) {
-      file.write(upload.buf, upload.currentSize);
-      file.close();
+    if (channelListUploadAccepted && channelListUploadFile && upload.buf != nullptr && upload.currentSize > 0) {
+      channelListUploadFile.write(upload.buf, upload.currentSize);
     }
   } else if (upload.status == UPLOAD_FILE_END) {
-    // Serial.printf("Upload End: %s, Size: %u\n", upload.filename.c_str(), upload.totalSize);
+    if (channelListUploadFile) {
+      channelListUploadFile.close();
+    }
+
+    if (channelListUploadAccepted) {
+      bool loaded = loadChannelListEntries();
+      Serial.println(String("[UPLOAD] Channel list upload complete, entries loaded: ") + (loaded ? "yes" : "no"));
+    }
+    channelListUploadAccepted = false;
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (channelListUploadFile) {
+      channelListUploadFile.close();
+    }
+    channelListUploadAccepted = false;
+    Serial.println("[UPLOAD] Channel list upload aborted");
   }
 }
 
