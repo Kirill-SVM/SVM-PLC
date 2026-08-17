@@ -1,4 +1,4 @@
-# ESP32 PLC Control REST API Documentation
+#  SVM-PLC Control REST API Documentation
 
 ## Overview
 The ESP32 serves as a web server hosting the PLC control HTML interface and provides REST API endpoints for PLC communication via UART.
@@ -354,7 +354,7 @@ Access-Control-Allow-Headers: Content-Type
 The ESP32 supports OTA firmware updates over WiFi, eliminating the need for physical USB connection during development and deployment.
 
 ### OTA Configuration
-- **Hostname**: `ESP32-PLC-Control`
+- **Hostname**: `SVM-PLC`
 - **Password**: `plc123456` (same as AP password)
 - **Port**: 3232 (default ArduinoOTA port)
 - **LED Indicator**: Blue LED shows OTA status
@@ -450,10 +450,10 @@ pio run --target uploadfs
 - Consider disabling OTA in final production firmware
 - Use HTTPS or VPN for remote updates in production
 
-### Finding ESP32 on Network
+### Finding SVM-PLC on Network
 ```bash
 # Linux/macOS - discover via mDNS
-ping ESP32-PLC-Control.local
+ping SVM-PLC.local
 
 # Windows - use IP scanner or check router DHCP leases
 arp -a | findstr "08-d1-f9"

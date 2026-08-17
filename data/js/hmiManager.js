@@ -1483,3 +1483,6 @@ class HMILoader {
         return this.hmiClasses;
     }
 }
+
+window.HMIManager = HMIManager;
+window.HMILoader = HMILoader;

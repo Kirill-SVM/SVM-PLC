@@ -8,6 +8,7 @@
 
 #include <WiFi.h>
 #include <ETH.h>
+#include <DNSServer.h>
 #include <WebServer.h>
 #include "FS.h"
 #include "LittleFS.h"
@@ -21,6 +22,7 @@
 // WiFi Configuration - Runtime variables
 String ap_ssid = "PLC-Control";
 String ap_password = "plc123456";
+String plcSerialNumber = "";
 String sta_ssid = "";
 String sta_password = "";
 bool wifi_ap_enabled = true;
@@ -60,6 +62,7 @@ constexpr eth_clock_mode_t ETH_CLK_MODE_CFG = ETH_CLOCK_GPIO0_IN;
 #define HEARTBEAT_INTERVAL 30000
 
 WebServer server(80);
+DNSServer dnsServer;
 HardwareSerial plcSerial(2);
 
 // Global state
@@ -77,6 +80,8 @@ unsigned long lastWiFiReconnect = 0;
 unsigned long lastAutoConnectAttempt = 0;
 bool ethernetActive = false;
 bool ethernetLinkUp = false;
+bool wifiApStarted = false;
+unsigned long wifiApStartedAt = 0;
 bool firmwareUpdateReadyToReboot = false;
 String firmwareUpdateMessage = "";
 bool filesystemUpdateReadyToReboot = false;
@@ -86,6 +91,11 @@ bool plcStartupWaitingForClient = true;
 unsigned long plcStartupRetryDeadline = 0;
 unsigned long plcStartupRetryLastAttempt = 0;
 bool simulatorActive = false;
+
+String fallbackApSsid();
+String buildApSsid(const String& plcIdnResponse = "");
+void updateAccessPointSsid();
+void maintainAccessPoint();
 
 struct ChannelListEntry {
   int moduleNo;
@@ -113,6 +123,7 @@ String hmiUploadMessage = "";
 #define PLC_STARTUP_RETRY_INTERVAL 5000
 #define PLC_STARTUP_RETRY_WINDOW 20000
 #define PLC_STARTUP_STABILIZATION_DELAY 3000
+#define WIFI_AP_START_GRACE_PERIOD 60000
 
 // PLC Communication Class
 class PLCController {
@@ -174,6 +185,18 @@ public:
       String response = sendCommand("*IDN?", 1000);
       Serial.println("[PLC] probe response: " + response);
       if (response.length() > 0 && !response.startsWith("ERROR")) {
+        String idnUpper = response;
+        idnUpper.toUpperCase();
+        int serialMarker = idnUpper.indexOf("S/N:");
+        if (serialMarker >= 0) {
+          plcSerialNumber = response.substring(serialMarker + 4);
+          plcSerialNumber.trim();
+          int separator = plcSerialNumber.indexOf(' ');
+          if (separator > 0) {
+            plcSerialNumber = plcSerialNumber.substring(0, separator);
+          }
+        }
+        updateAccessPointSsid();
         plcConnected = true;
         lastPlcCommunication = millis();
         plcStartupRetryActive = false;
@@ -502,6 +525,7 @@ void setup() {
 
 void initializeEthernet() {
   WiFi.mode(WIFI_OFF);
+  ETH.setHostname("SVM-PLC");
   Serial.println("Initializing Ethernet for WT32-ETH01...");
   Serial.printf("ETH config: phy=%d mdc=%d mdio=%d power=%d clk=GPIO0_IN\n",
     ETH_PHY_ADDR_CFG, ETH_PHY_MDC_CFG, ETH_PHY_MDIO_CFG, ETH_PHY_POWER_CFG);
@@ -798,24 +822,101 @@ void saveLanConfig() {
   preferences.end();
 }
 
+String fallbackApSsid() {
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  mac.toUpperCase();
+  if (mac.length() > 6) {
+    mac = mac.substring(mac.length() - 6);
+  }
+  return "SVM-PLC-" + mac;
+}
+
+String buildApSsid(const String& plcIdnResponse) {
+  String serial = plcSerialNumber;
+  if (serial.length() == 0 && plcIdnResponse.length() > 0) {
+    String idnUpper = plcIdnResponse;
+    idnUpper.toUpperCase();
+    int serialMarker = idnUpper.indexOf("S/N:");
+    if (serialMarker >= 0) {
+      serial = plcIdnResponse.substring(serialMarker + 4);
+      serial.trim();
+      int separator = serial.indexOf(' ');
+      if (separator > 0) {
+        serial = serial.substring(0, separator);
+      }
+    }
+  }
+
+  if (serial.length() == 0) {
+    return fallbackApSsid();
+  }
+
+  String result = "SVM-PLC-" + serial;
+  result.replace(" ", "");
+  return result.substring(0, result.length() > 32 ? 32 : result.length());
+}
+
+void updateAccessPointSsid() {
+  String newSsid = buildApSsid();
+  if (newSsid == ap_ssid && wifiApStarted) {
+    return;
+  }
+
+  ap_ssid = newSsid;
+  if (!wifiApStarted) {
+    return;
+  }
+
+  dnsServer.stop();
+  WiFi.softAPdisconnect(true);
+  delay(100);
+  bool started = ap_password.length() >= 8
+    ? WiFi.softAP(ap_ssid.c_str(), ap_password.c_str(), 1, 0, 4)
+    : WiFi.softAP(ap_ssid.c_str(), nullptr, 1, 0, 4);
+  wifiApStarted = started;
+  if (started) {
+    dnsServer.start(53, "*", WiFi.softAPIP());
+    Serial.println("Access Point renamed to: " + ap_ssid);
+  } else {
+    Serial.println("Failed to rename Access Point to: " + ap_ssid);
+  }
+}
+
+void maintainAccessPoint() {
+  if (!wifiApStarted || wifi_ap_enabled || !wifi_sta_enabled || WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+
+  if (millis() - wifiApStartedAt < WIFI_AP_START_GRACE_PERIOD) {
+    return;
+  }
+
+  dnsServer.stop();
+  WiFi.softAPdisconnect(true);
+  wifiApStarted = false;
+  WiFi.mode(WIFI_STA);
+  Serial.println("Access Point stopped: configured WiFi station is connected");
+}
+
 void setupWiFi() {
   Serial.println("\n=== Network Configuration ===");
+  wifiApStarted = false;
   loadLanConfig();
   initializeEthernet();
   if (ethernetActive && ETH.linkUp()) {
-    Serial.println("Using Ethernet network");
-    return;
+    Serial.println("Using Ethernet network; WiFi AP/STA will run in parallel");
   }
   
   // Load WiFi settings from preferences
   preferences.begin("wifi", false);
-  ap_ssid = preferences.getString("ap_ssid", "PLC-Control");
   ap_password = preferences.getString("ap_pass", "plc123456");
   sta_ssid = preferences.getString("sta_ssid", "");
   sta_password = preferences.getString("sta_pass", "");
   wifi_ap_enabled = preferences.getBool("ap_enabled", true);
   wifi_sta_enabled = preferences.getBool("sta_enabled", false);
   preferences.end();
+  ap_ssid = buildApSsid();
   
   Serial.println("\n=== WiFi Configuration Loaded ===");
   Serial.println("AP Enabled: " + String(wifi_ap_enabled));
@@ -848,32 +949,28 @@ void setupWiFi() {
     }
   }
   
-  // FAILSAFE: If both modes are disabled, force AP mode ON
-  if (!wifi_ap_enabled && !wifi_sta_enabled) {
-    Serial.println("WARNING: Both modes disabled! Forcing AP mode ON");
-    wifi_ap_enabled = true;
-  }
-  
   // Disable WiFi persistence to avoid flash wear
   WiFi.persistent(false);
+  WiFi.setHostname("SVM-PLC");
   
-  // Configure WiFi mode based on settings
-  if (wifi_ap_enabled && wifi_sta_enabled) {
+  // Keep the AP available during startup even when disabled in preferences.
+  // It remains available indefinitely until a configured STA connection is active.
+  bool apShouldStart = true;
+
+  // Configure WiFi mode based on settings and the startup AP grace period.
+  if (apShouldStart && wifi_sta_enabled) {
     Serial.println("Mode: AP+STA");
     WiFi.mode(WIFI_AP_STA);
-  } else if (wifi_ap_enabled) {
+  } else if (apShouldStart) {
     Serial.println("Mode: AP only");
     WiFi.mode(WIFI_AP);
-  } else if (wifi_sta_enabled) {
-    Serial.println("Mode: STA only");
-    WiFi.mode(WIFI_STA);
   }
   
   Serial.print("WiFi mode set to: ");
   Serial.println(WiFi.getMode());
   
   // Start Access Point FIRST for immediate availability
-  if (wifi_ap_enabled) {
+  if (apShouldStart) {
     Serial.println("\n=== Starting Access Point ===");
     Serial.print("ap_ssid: '");
     Serial.print(ap_ssid);
@@ -900,6 +997,8 @@ void setupWiFi() {
     }
     
     if (apStarted) {
+      wifiApStarted = true;
+      wifiApStartedAt = millis();
       Serial.println("✓ Access Point started successfully!");
       Serial.println("AP IP address: " + WiFi.softAPIP().toString());
       Serial.print("AP network count: ");
@@ -912,9 +1011,15 @@ void setupWiFi() {
       Serial.print("Retry softAP result: ");
       Serial.println(apStarted ? "true" : "false");
       if (apStarted) {
+        wifiApStarted = true;
+        wifiApStartedAt = millis();
         Serial.println("✓ Access Point started on retry!");
         Serial.println("Retry AP IP: " + WiFi.softAPIP().toString());
       }
+    }
+    if (wifiApStarted) {
+      dnsServer.start(53, "*", WiFi.softAPIP());
+      Serial.println("Captive portal DNS started");
     }
     delay(500); // Give AP time to stabilize
   }
@@ -1029,14 +1134,13 @@ void saveWiFiConfig() {
   }
   
   Serial.println("=== Saving WiFi Config ===");
-  Serial.println("AP SSID: " + ap_ssid);
+  Serial.println("AP SSID: " + buildApSsid());
   Serial.println("AP Password length: " + String(ap_password.length()));
   Serial.println("STA SSID: " + sta_ssid);
   Serial.println("STA Password length: " + String(sta_password.length()));
   Serial.println("STA Enabled: " + String(wifi_sta_enabled));
   
   preferences.begin("wifi", false);
-  preferences.putString("ap_ssid", ap_ssid);
   preferences.putString("ap_pass", ap_password);
   preferences.putString("sta_ssid", sta_ssid);
   preferences.putString("sta_pass", sta_password);
@@ -1050,21 +1154,18 @@ void saveWiFiConfig() {
 // Reset WiFi configuration to defaults (preserves STA settings)
 void resetWiFiConfig() {
   // Only reset AP settings, keep STA settings
-  ap_ssid = "PLC-Control";
+  ap_ssid = buildApSsid();
   ap_password = "plc123456";
   wifi_ap_enabled = true;
   
   Serial.println("=== Reset WiFi Config ===");
-  Serial.print("Setting ap_ssid to: '");
-  Serial.print(ap_ssid);
-  Serial.println("'");
+  Serial.println("Generated AP SSID: " + ap_ssid);
   Serial.print("Setting ap_password to: '");
   Serial.print(ap_password);
   Serial.println("'");
   
   // Save only the AP settings, preserving STA settings
   preferences.begin("wifi", false);
-  preferences.putString("ap_ssid", ap_ssid);
   preferences.putString("ap_pass", ap_password);
   preferences.putBool("ap_enabled", wifi_ap_enabled);
   // Don't touch STA settings
@@ -1075,7 +1176,7 @@ void resetWiFiConfig() {
 
 void setupOTA() {
   // OTA hostname
-  ArduinoOTA.setHostname("ESP32-PLC-Control");
+  ArduinoOTA.setHostname("SVM-PLC");
   
   // OTA password (optional but recommended)
   ArduinoOTA.setPassword("plc123456");
@@ -1191,6 +1292,12 @@ void setupWebServer() {
         file.close();
         return;
       }
+    }
+
+    if (wifiApStarted && !path.startsWith("/api/")) {
+      server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
+      server.send(302, "text/plain", "Redirecting to PLC Control portal");
+      return;
     }
     
     // File not found - only log if not an optional path
@@ -2490,6 +2597,7 @@ void setupAPIEndpoints() {
     
     response["success"] = true;
     response["ap_enabled"] = wifi_ap_enabled;
+    response["ap_active"] = wifiApStarted;
     response["sta_enabled"] = wifi_sta_enabled;
     response["ap_ssid"] = ap_ssid;
     response["sta_ssid"] = sta_ssid;
@@ -2500,9 +2608,9 @@ void setupAPIEndpoints() {
     
     // Current status
     response["wifi_mode"] = getNetworkModeName();
-    response["ap_ip"] = getNetworkIP();
-    response["sta_ip"] = getNetworkIP();
-    response["sta_connected"] = networkIsConnected();
+    response["ap_ip"] = wifiApStarted ? WiFi.softAPIP().toString() : "";
+    response["sta_ip"] = (wifi_sta_enabled && WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : "";
+    response["sta_connected"] = wifi_sta_enabled && WiFi.status() == WL_CONNECTED;
     
     String responseStr;
     serializeJson(response, responseStr);
@@ -2893,11 +3001,15 @@ void handleFilesystemUpload() {
 
 void loop() {
   server.handleClient();
+  if (wifiApStarted) {
+    dnsServer.processNextRequest();
+  }
+  maintainAccessPoint();
   ArduinoOTA.handle();
   
   // WiFi auto-reconnect monitoring (non-blocking)
   // Only attempt reconnect if STA is enabled AND has a valid SSID configured and Ethernet is not active
-  if (!ethernetActive && wifi_sta_enabled && sta_ssid.length() > 0 && millis() - lastWiFiCheck > WIFI_CHECK_INTERVAL) {
+  if (wifi_sta_enabled && sta_ssid.length() > 0 && millis() - lastWiFiCheck > WIFI_CHECK_INTERVAL) {
     lastWiFiCheck = millis();
     
     if (WiFi.status() != WL_CONNECTED) {

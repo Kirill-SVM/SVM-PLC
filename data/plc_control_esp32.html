@@ -324,6 +324,67 @@
                 height: 24px;
                 font-size: 10px;
             }
+
+            .sub-tabs {
+                display: none !important;
+            }
+
+            .mobile-tab-menu {
+                display: block !important;
+                margin: 10px 0 15px;
+                position: relative;
+            }
+
+            .mobile-tab-menu-button {
+                display: flex !important;
+                width: 100%;
+                align-items: center;
+                justify-content: space-between;
+                padding: 10px 12px;
+                background: #f8f9fa;
+                border: 1px solid #dee2e6;
+                border-radius: 5px;
+                color: #2c3e50;
+                font-size: 14px;
+                font-weight: 600;
+                cursor: pointer;
+            }
+
+            .mobile-tab-menu-list {
+                display: none !important;
+                position: absolute;
+                z-index: 20;
+                left: 0;
+                right: 0;
+                margin-top: 4px;
+                padding: 4px;
+                background: #ffffff;
+                border: 1px solid #dee2e6;
+                border-radius: 5px;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            }
+
+            .mobile-tab-menu.open .mobile-tab-menu-list {
+                display: block !important;
+            }
+
+            .mobile-tab-menu-list .sub-tabs {
+                display: flex !important;
+                flex-direction: column;
+                border: 0;
+                margin: 0;
+            }
+
+            .mobile-tab-menu-list .sub-tab {
+                margin: 0;
+                border: 0;
+                border-radius: 3px;
+                text-align: left;
+            }
+
+            .mobile-tab-menu-list .sub-tab.active {
+                background: #e9ecef;
+            }
         }
 
         .status-row {
@@ -911,6 +972,18 @@
             border-bottom: 2px solid #dee2e6;
             margin-bottom: 15px;
             margin-top: 10px;
+        }
+
+        .mobile-tab-menu {
+            display: block;
+        }
+
+        .mobile-tab-menu-button {
+            display: none;
+        }
+
+        .mobile-tab-menu-list {
+            display: block;
         }
 
         .sub-tab {
@@ -2371,7 +2444,13 @@
             <!-- Configuration View -->
             <div id="configuration-view" class="view-container">
                 <!-- Sub-Tab Navigation for Configuration -->
-                <div class="sub-tabs">
+                <div class="mobile-tab-menu" id="mobileTabMenu">
+                    <button type="button" class="mobile-tab-menu-button" onclick="toggleMobileTabMenu()" aria-expanded="false">
+                        <span id="mobileTabMenuLabel">Modules</span>
+                        <span aria-hidden="true">☰</span>
+                    </button>
+                    <div class="mobile-tab-menu-list">
+                        <div class="sub-tabs">
                     <div class="sub-tab active" onclick="showTab('modules')">Modules</div>
                     <div class="sub-tab" onclick="showTab('graph')">Graph</div>
                     <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')">Calibration</div>
@@ -2382,6 +2461,8 @@
                     <div class="sub-tab" onclick="showTab('wifi')">WiFi/LAN</div>
                     <div class="sub-tab" onclick="showTab('firmware-update')">Firmware Update</div>
                     <div class="sub-tab" onclick="showTab('api-help')">API Help</div>
+                        </div>
+                    </div>
                 </div>
                 <!-- Modules Tab -->
                 <div id="modules-tab" class="sub-tab-content active">
@@ -2917,6 +2998,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
         </div>
     </div>
 
+    <script src="js/hmiManager.js?v=2"></script>
     <script>
         function getStoredViewPreference() {
             try {
@@ -3086,6 +3168,17 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
         });
 
+        function toggleMobileTabMenu() {
+            const mobileTabMenu = document.getElementById('mobileTabMenu');
+            if (!mobileTabMenu) return;
+
+            const isOpen = mobileTabMenu.classList.toggle('open');
+            const mobileMenuButton = mobileTabMenu.querySelector('.mobile-tab-menu-button');
+            if (mobileMenuButton) {
+                mobileMenuButton.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            }
+        }
+
         function showTab(tabId) {
             if (tabId === 'calibration' && plcController && plcController.hmiManager && !plcController.hmiManager.isAdmin) {
                 showToast('Admin login required to access Calibration tab.', 'warning', 'Access Restricted');
@@ -3110,6 +3203,19 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             const tabButton = document.querySelector(`[onclick*="showTab('${tabId}')"]`);
             if (tabButton) {
                 tabButton.classList.add('active');
+            }
+
+            const mobileTabLabel = document.getElementById('mobileTabMenuLabel');
+            if (mobileTabLabel && tabButton) {
+                mobileTabLabel.textContent = tabButton.textContent.trim();
+            }
+            const mobileTabMenu = document.getElementById('mobileTabMenu');
+            if (mobileTabMenu) {
+                mobileTabMenu.classList.remove('open');
+                const mobileMenuButton = mobileTabMenu.querySelector('.mobile-tab-menu-button');
+                if (mobileMenuButton) {
+                    mobileMenuButton.setAttribute('aria-expanded', 'false');
+                }
             }
 
             // Automatically load calibrations when switching to calibration tab
@@ -3232,7 +3338,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 document.getElementById('staSSIDInput').value = this.currentConfig.sta_ssid || '';
                 
                 // Update status
-                if (this.currentConfig.ap_enabled) {
+                if (this.currentConfig.ap_active) {
                     document.getElementById('apStatusValue').textContent = 'Active';
                     document.getElementById('apStatusValue').classList.remove('disconnected');
                     document.getElementById('apIPValue').textContent = `IP: ${this.currentConfig.ap_ip}`;
@@ -8278,9 +8384,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
     </script>
     
-    <!-- HMI System Scripts -->
-    <script src="js/hmiManager.js"></script>
-
 </body>
 
 </html>
