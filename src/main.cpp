@@ -131,6 +131,29 @@ private:
   String commandBuffer = "";
   bool waitingForResponse = false;
   unsigned long commandStartTime = 0;
+  int consecutiveQueryErrors = 0;
+
+  void trackQueryHealth(const String& command, const String& response) {
+    String cmdUpper = command;
+    cmdUpper.toUpperCase();
+    cmdUpper.trim();
+
+    if (cmdUpper != "?") {
+      return;
+    }
+
+    bool queryFailed = (response.length() == 0 || response.startsWith("ERROR"));
+    if (queryFailed) {
+      consecutiveQueryErrors++;
+      Serial.println("[PLC] '?' error " + String(consecutiveQueryErrors) + "/3");
+      if (consecutiveQueryErrors >= 3) {
+        plcConnected = false;
+        Serial.println("[PLC] 3 consecutive '?' errors -> plcConnected=false");
+      }
+    } else {
+      consecutiveQueryErrors = 0;
+    }
+  }
   
 public:
   bool initializeSerial() {
@@ -149,13 +172,11 @@ public:
       plcSerial.read();
     }
 
-    // Send the control-mode wake-up twice, then discard any immediate response
+    // Send the control-mode wake-up , then discard any immediate response
     // that the PLC emits while changing mode.
-    plcSerial.print("?");
+    plcSerial.print("*IDN?");
     plcSerial.print("\r\n");
     delay(10);
-    plcSerial.print("?");
-    plcSerial.print("\r\n");
 
     unsigned long start = millis();
     while (millis() - start < 50) {
@@ -163,10 +184,6 @@ public:
         plcSerial.read();
       }
       delay(1);
-    }
-
-    while (plcSerial.available()) {
-      plcSerial.read();
     }
 
     return true;
@@ -198,6 +215,7 @@ public:
         }
         updateAccessPointSsid();
         plcConnected = true;
+        consecutiveQueryErrors = 0;
         lastPlcCommunication = millis();
         plcStartupRetryActive = false;
         plcStartupRetryDeadline = 0;
@@ -242,6 +260,7 @@ public:
   
   void disconnectFromPLC() {
     plcConnected = false;
+    consecutiveQueryErrors = 0;
     Serial.println("[PLC] disconnectFromPLC() called");
   }
   
@@ -268,7 +287,9 @@ public:
     bool isMultiLineCommand = (cmdUpper == "LIST" || cmdUpper == "?");
 
     if (isMultiLineCommand) {
-      return readMultiLineResponse(timeout);
+      String response = readMultiLineResponse(command, timeout);
+      trackQueryHealth(command, response);
+      return response;
     }
 
     // Wait for single-line response
@@ -302,10 +323,11 @@ public:
     }
 
     lastPlcResponse = response;
+    trackQueryHealth(command, response);
     return response;
   }
 
-  String readMultiLineResponse(int timeout) {
+  String readMultiLineResponse(String command, int timeout) {
     // Collect everything the PLC emits for the full timeout period.
     // Multi-line responses (LIST / ?) are stream-based, so a fixed read
     // window is more reliable than waiting for a single '>' character.
@@ -355,6 +377,7 @@ public:
     }
 
     lastPlcResponse = response;
+    trackQueryHealth(command, response);
     return response;
   }
   
@@ -1709,34 +1732,8 @@ void setupAPIEndpoints() {
     response["channel"] = channelArg;
     response["value"] = setValue;
     response["plc_value"] = plcValue;
-    response["scaling_applied"] = scalingApplied;
-    response["simulated"] = simulated;
 
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
 
-  // Start backend PLC simulator
-  server.on("/api/simulator/start", HTTP_POST, []() {
-    simulatorActive = true;
-    initializeVirtualModules();
-    DynamicJsonDocument response(512);
-    response["success"] = true;
-    response["message"] = "Simulator started";
-    response["active"] = true;
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-
-  // Stop backend PLC simulator
-  server.on("/api/simulator/stop", HTTP_POST, []() {
-    simulatorActive = false;
-    DynamicJsonDocument response(512);
-    response["success"] = true;
-    response["message"] = "Simulator stopped";
-    response["active"] = false;
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
@@ -1762,16 +1759,6 @@ void setupAPIEndpoints() {
     response["success"] = true;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
-    
-    if (plc.isConnected()) {
-      // Get module status from PLC
-      String moduleData = plc.sendCommand("MODULES", 3000);
-      if (!moduleData.startsWith("ERROR")) {
-        // Parse and include module data
-        JsonArray modules = response.createNestedArray("modules");
-        // TODO: Parse moduleData and populate modules array
-      }
-    }
     
     String responseStr;
     serializeJson(response, responseStr);
@@ -2494,20 +2481,17 @@ void setupAPIEndpoints() {
     DynamicJsonDocument response(512);
     if (firmwareUpdateReadyToReboot) {
       response["success"] = true;
-      response["message"] = "Firmware update completed successfully. Rebooting...";
+      response["message"] = "Firmware update completed successfully. Reboot required to apply the update.";
+      response["restart_required"] = true;
     } else {
       response["success"] = false;
       response["message"] = firmwareUpdateMessage.length() > 0 ? firmwareUpdateMessage : "Firmware update failed";
+      response["restart_required"] = false;
     }
 
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
-
-    if (firmwareUpdateReadyToReboot) {
-      delay(1000);
-      ESP.restart();
-    }
   }, handleFirmwareUpload);
 
   // Filesystem image upload endpoint
@@ -2515,20 +2499,17 @@ void setupAPIEndpoints() {
     DynamicJsonDocument response(512);
     if (filesystemUpdateReadyToReboot) {
       response["success"] = true;
-      response["message"] = "Filesystem update completed successfully. Rebooting...";
+      response["message"] = "Filesystem update completed successfully. Reboot required to apply the update.";
+      response["restart_required"] = true;
     } else {
       response["success"] = false;
       response["message"] = filesystemUpdateMessage.length() > 0 ? filesystemUpdateMessage : "Filesystem update failed";
+      response["restart_required"] = false;
     }
 
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
-
-    if (filesystemUpdateReadyToReboot) {
-      delay(1000);
-      ESP.restart();
-    }
   }, handleFilesystemUpload);
   
   // Get LAN configuration

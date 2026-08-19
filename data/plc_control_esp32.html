@@ -9,6 +9,9 @@
     <meta http-equiv="Expires" content="0">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SVM PLC Control Interface</title>
+    <script>
+        const WEBPLC_VERSION = 'WebPLC V1.0.2';
+    </script>
     <style>
         /* Uniform line height for all channels */
         .channel {
@@ -622,6 +625,28 @@
 
         .analog-output {
             background-color: #d1ecf1;
+            display: block;
+        }
+
+        .channel.ao-output {
+            display: block;
+            min-height: 70px;
+            height: auto;
+            align-items: stretch;
+            justify-content: flex-start;
+        }
+
+        .channel.ao-output .channel-name {
+            display: block;
+            margin-bottom: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .channel.ao-output .ao-control {
+            width: 100%;
+            min-height: 52px;
         }
 
         /* LED-like display for digital outputs */
@@ -779,17 +804,46 @@
         /* Analog outputs (AO) input fields */
         .ao-control {
             display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 4px;
+            width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+        }
+
+        .ao-header {
+            display: flex;
             align-items: center;
-            gap: 10px;
+            width: 100%;
+            min-width: 0;
+        }
+
+        .ao-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto auto auto;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            min-width: 0;
+        }
+
+        .ao-value {
+            min-width: 0;
+            max-width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .ao-input {
-            width: 80px;
+            width: 72px;
             padding: 5px;
             border: 1px solid #ccc;
             border-radius: 4px;
             font-family: monospace;
             text-align: right;
+            min-width: 0;
         }
 
         .ao-input:focus {
@@ -2368,7 +2422,7 @@
                     </div>
                     <div class="header-title">
                         <h1>SVM PLC Control Interface</h1>
-                        <div style="font-size: 10px; color: #666; margin-top: -5px;">WebPLC V1.0</div>
+                        <div id="webplcVersion" style="font-size: 10px; color: #666; margin-top: -5px;">WebPLC V1.0.1</div>
                     </div>
                     <div class="header-device-info">
                         <div class="device-info-title">Device Information</div>
@@ -2842,7 +2896,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 <div class="wifi-container">
                     <div class="wifi-header">
                         <h3>⬆️ Firmware Update</h3>
-                        <p>Select a compiled SVM-PLC image .bin file to upload it directly to the device. The unit will reboot after a successful update.</p>
+                        <p>Select a compiled SVM-PLC image .bin file to upload it directly to the device. Uploads are staged and do not reboot automatically; you can reboot manually afterward.</p>
                     </div>
                     <div class="wifi-info">
                         <h4>Upload Firmware</h4>
@@ -2857,6 +2911,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         <button onclick="uploadFilesystem()" class="btn-primary">Upload Filesystem</button>
                         <div id="filesystemUpdateStatus" style="margin-top: 12px; font-weight: bold;">No filesystem image selected.</div>
                         <p style="font-size: 13px; color: #666; margin-top: 8px;">Use the PlatformIO littlefs.bin image generated from the data folder.</p>
+                    </div>
+                    <div class="wifi-info" style="margin-top: 16px;">
+                        <h4>Reboot</h4>
+                        <button id="manualRebootBtn" onclick="rebootDevice()" class="btn-warning" disabled>Reboot Now</button>
+                        <p style="font-size: 13px; color: #666; margin-top: 8px;">Only reboot after a successful upload to avoid interrupting the staged update.</p>
                     </div>
                 </div>
             </div>
@@ -3056,6 +3115,13 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 viewToggle.checked = savedMode === 'hmi';
                 viewToggle.addEventListener('change', toggleView);
                 toggleView();
+            }
+        }
+
+        function initializeHeaderVersion() {
+            const versionElement = document.getElementById('webplcVersion');
+            if (versionElement) {
+                versionElement.textContent = WEBPLC_VERSION;
             }
         }
 
@@ -3690,6 +3756,33 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
         };
 
+        function setManualRebootAvailability(enabled) {
+            const rebootBtn = document.getElementById('manualRebootBtn');
+            if (rebootBtn) {
+                rebootBtn.disabled = !enabled;
+            }
+        }
+
+        async function rebootDevice() {
+            if (!confirm('Reboot the SVM-PLC now? The device will restart immediately.')) {
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/restart', {
+                    method: 'POST'
+                });
+                const data = await response.json().catch(() => ({ success: false, message: 'Invalid response from device' }));
+                if (data.success) {
+                    showToast(data.message || 'Restart initiated', 'info', 'Rebooting...', 4000);
+                } else {
+                    showToast(data.message || 'Reboot failed', 'error');
+                }
+            } catch (error) {
+                showToast('Reboot request failed: ' + error.message, 'error');
+            }
+        }
+
         async function uploadFirmware() {
             const fileInput = document.getElementById('firmwareFileInput');
             const statusEl = document.getElementById('firmwareUpdateStatus');
@@ -3709,6 +3802,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
             statusEl.textContent = 'Uploading firmware...';
             statusEl.style.color = '#007bff';
+            setManualRebootAvailability(false);
 
             const formData = new FormData();
             formData.append('file', file, file.name);
@@ -3722,9 +3816,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 const data = await response.json().catch(() => ({ success: false, message: 'Invalid response from device' }));
                 statusEl.textContent = data.message || 'Upload finished.';
                 statusEl.style.color = data.success ? '#28a745' : '#dc3545';
+                setManualRebootAvailability(Boolean(data.success && data.restart_required));
             } catch (error) {
                 statusEl.textContent = 'Upload failed: ' + error.message;
                 statusEl.style.color = '#dc3545';
+                setManualRebootAvailability(false);
             }
         }
 
@@ -3747,6 +3843,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
             statusEl.textContent = 'Uploading filesystem image...';
             statusEl.style.color = '#007bff';
+            setManualRebootAvailability(false);
 
             const formData = new FormData();
             formData.append('file', file, file.name);
@@ -3760,9 +3857,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 const data = await response.json().catch(() => ({ success: false, message: 'Invalid response from device' }));
                 statusEl.textContent = data.message || 'Upload finished.';
                 statusEl.style.color = data.success ? '#28a745' : '#dc3545';
+                setManualRebootAvailability(Boolean(data.success && data.restart_required));
             } catch (error) {
                 statusEl.textContent = 'Upload failed: ' + error.message;
                 statusEl.style.color = '#dc3545';
+                setManualRebootAvailability(false);
             }
         }
 
@@ -3776,6 +3875,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.statusRefreshInterval = null;
                 this.pollingRate = 250; // milliseconds (250ms for faster response)
                 this.responseTimeout = 2000; // 2000ms timeout for HTTP requests
+                this.consecutiveQueryErrors = 0;
 
                 // Communication monitoring
                 this.lastCommunication = null;
@@ -4694,26 +4794,18 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 // Get scaling data from module channels
                 let offset = 0, scale = 1;
-                let isChannelListLoaded = false;
                 const module = this.modules.find(m => m.id === moduleId);
                 if (module) {
                     const channelConfig = module.channels.find(ch => ch.channel === channel);
                     if (channelConfig) {
-                        offset = channelConfig.offset || 0;
-                        scale = channelConfig.scale || 1;
-                        // Check if this channel config came from channelList.txt
-                        isChannelListLoaded = this.shouldUseChannelList();
+                        offset = Number.isFinite(parseFloat(channelConfig.offset)) ? parseFloat(channelConfig.offset) : 0;
+                        scale = Number.isFinite(parseFloat(channelConfig.scale)) ? parseFloat(channelConfig.scale) : 1;
                     }
                 }
 
-                // Debug logging
-                this.log(`AO Debug: Module=${moduleId}, Channel=${channel}, UserValue=${userValue}, Offset=${offset}, Scale=${scale}, ChannelListLoaded=${isChannelListLoaded}`);
-
                 // Inverse scaling for writes: raw PLC value = (scaled user value - offset) / scale
-                const physValue = isChannelListLoaded && scale !== 0 ? ((userValue - offset) / scale) : userValue;
+                const physValue = scale !== 0 ? ((userValue - offset) / scale) : userValue;
                 const maxValue = 999999;
-
-                this.log(`AO Debug: PhysValue=${physValue}, MaxValue=${maxValue}`);
 
                 if (isNaN(userValue) || userValue < 0 || userValue > maxValue) {
                     this.log(`Ungültiger Wert für AO ${moduleId}.${channel}: ${input.value} (0-${maxValue} erlaubt)`);
@@ -4795,15 +4887,18 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         } else if (channel.type === 'AO') {
                             // Spezielle Darstellung für analoge Ausgänge
                             channelDiv.innerHTML = `
-                                <div class="ao-control" style="display:inline-flex; flex-wrap:nowrap; gap:0.3em; align-items:center; background:#ffffff; border-radius:4px; padding:2px 6px;">
-                                    <span class="channel-name" style="white-space:nowrap; min-width:120px;">${channel.channel}: ${channel.name}</span>
-                                    <span class="ao-value" id="value-${module.id}-${channel.channel}" style="min-width:180px; text-align:right;">- <span style="font-size:11px; font-family:system-ui, -apple-system, 'Segoe UI', sans-serif; color:#6c757d;">(-)</span></span>
-                                    
-                                    <input type="number" class="ao-input" id="input-${module.id}-${channel.channel}" 
-                                           step="0.01" min="0" max="999999" value="0" 
-                                           placeholder="0.00" style="width:40px; text-align:right;">
-                                           <span class="ao-unit" style="min-width:30px; text-align:left;">${channel.unit}</span>
-                                    <button class="ao-set-btn" style="padding:2px 6px; font-size:11px; min-width:28px; margin-left:2px;" onclick="plcController.setAnalogOutput(${module.id}, ${channel.channel})">Set</button>
+                                <div class="ao-control" style="background:#ffffff; border-radius:4px; padding:2px 6px; box-sizing:border-box;">
+                                    <div class="ao-header">
+                                        <span class="channel-name" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">${channel.channel}: ${channel.name}</span>
+                                    </div>
+                                    <div class="ao-row">
+                                        <span class="ao-value" id="value-${module.id}-${channel.channel}" style="min-width:120px; text-align:right; flex:1;">- <span style="font-size:11px; font-family:system-ui, -apple-system, 'Segoe UI', sans-serif; color:#6c757d;">(-)</span></span>
+                                        <input type="number" class="ao-input" id="input-${module.id}-${channel.channel}" 
+                                               step="0.01" min="0" max="999999" value="0" 
+                                               placeholder="0.00" style="width:52px; text-align:right; flex-shrink:0;">
+                                        <span class="ao-unit" style="min-width:26px; text-align:left; flex-shrink:0;">${channel.unit}</span>
+                                        <button class="ao-set-btn" style="padding:2px 6px; font-size:11px; min-width:28px; flex-shrink:0;" onclick="plcController.setAnalogOutput(${module.id}, ${channel.channel})">Set</button>
+                                    </div>
                                 </div>
                             `;
                         } else if (channel.type === 'AI') {
@@ -4987,9 +5082,32 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.log(`Polling started at ${this.pollingRate}ms interval`);
             }
 
+            handleDisconnectedState(reason = 'PLC connection lost') {
+                if (!this.isConnected) {
+                    return;
+                }
+
+                this.isConnected = false;
+                this.consecutiveQueryErrors = 0;
+                this.modules = [];
+                if (this.modulesContainer) {
+                    this.modulesContainer.innerHTML = '';
+                }
+                this.updateConnectionStatus(false, false);
+                this.log(reason);
+                if (this.pollingInterval) {
+                    clearInterval(this.pollingInterval);
+                    this.pollingInterval = null;
+                }
+                if (this.hmiManager) {
+                    this.hmiManager.onDisconnect();
+                }
+            }
+
             async pollAllValues() {
                 try {
                     const responses = await this.sendCommand('?', true);
+                    this.consecutiveQueryErrors = 0;
                     this.updateValues(responses);
 
                     // Record data for graph if recording is active
@@ -4997,7 +5115,12 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         this.recordGraphData();
                     }
                 } catch (error) {
-                    this.log(`Fehler beim Polling: ${error.message}`);
+                    this.consecutiveQueryErrors += 1;
+                    this.log(`'?' command failed (${this.consecutiveQueryErrors}/3): ${error.message}`);
+
+                    if (this.consecutiveQueryErrors >= 3) {
+                        this.handleDisconnectedState('PLC disconnected after 3 consecutive "?" command errors. Modules view cleared.');
+                    }
                 }
             }
 
@@ -5031,14 +5154,18 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         const channel = module.channels[channelIndex];
                         const value = values[channelIndex];
 
-                        // Store the raw value in the channel object for graph recording
+                        // Store the raw and scaled values separately for accurate analog display and graphing
                         channel.value = value;
                         if (channel.type.includes('A') || channel.type === 'MI') {
                             const rawNumeric = parseFloat(value);
                             if (Number.isFinite(rawNumeric)) {
                                 const offset = Number.isFinite(parseFloat(channel.offset)) ? parseFloat(channel.offset) : 0;
                                 const scale = Number.isFinite(parseFloat(channel.scale)) ? parseFloat(channel.scale) : 1;
+                                channel.rawValue = rawNumeric;
                                 channel.scaledValue = offset + (rawNumeric * scale);
+                            } else {
+                                channel.rawValue = undefined;
+                                channel.scaledValue = undefined;
                             }
                         }
 
@@ -5264,20 +5391,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 // Eingabefeld aktualisieren (falls nicht gerade editiert wird)
                 const input = document.getElementById(`input-${moduleId}-${channel}`);
                 if (input && document.activeElement !== input) {
-                    // Get scaling data from module channels
-                    let offset = 0, scale = 1;
-                    let isChannelListLoaded = false;
-                    if (module) {
-                        if (channelConfig) {
-                            offset = channelConfig.offset || 0;
-                            scale = channelConfig.scale || 1;
-                            // Check if this channel config came from channelList.txt
-                            isChannelListLoaded = this.shouldUseChannelList();
-                        }
-                    }
-                    // Forward scaling for UI: scaled user value = offset + (raw PLC value * scale)
-                    const userValue = isChannelListLoaded ? (offset + (value * scale)) : value;
-                    input.value = userValue.toFixed(2);
+                    const rawNumeric = Number.isFinite(parseFloat(value)) ? parseFloat(value) : 0;
+                    const offset = channelConfig && Number.isFinite(parseFloat(channelConfig.offset)) ? parseFloat(channelConfig.offset) : 0;
+                    const scale = channelConfig && Number.isFinite(parseFloat(channelConfig.scale)) ? parseFloat(channelConfig.scale) : 1;
+                    const scaledValue = offset + (rawNumeric * scale);
+                    input.value = scaledValue.toFixed(2);
                 }
 
                 // Update calibration view for analog output channels
@@ -8363,6 +8481,8 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 };
             }
             
+            initializeHeaderVersion();
+
             // Setup view toggle (HMI is default)
             setupViewToggle();
             
