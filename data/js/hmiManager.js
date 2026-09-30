@@ -206,6 +206,8 @@ class HMIManager {
         const loginBtn = document.getElementById('adminLoginBtn');
         const logoutBtn = document.getElementById('adminLogoutBtn');
         const calibrationTab = document.getElementById('calibrationTab');
+        const firmwareUpdateTab = document.getElementById('firmwareUpdateTab');
+        const simulatorTab = document.getElementById('simulatorTab');
         
         if (loginBtn && logoutBtn) {
             if (this.isAdmin) {
@@ -220,8 +222,13 @@ class HMIManager {
         } else {
             console.warn('HMIManager: Admin buttons not found in DOM', {loginBtn: !!loginBtn, logoutBtn: !!logoutBtn});
         }
+
+        if (simulatorTab) {
+            simulatorTab.style.display = 'none';
+            console.log('HMIManager: Simulator tab hidden permanently');
+        }
         
-        // Show/hide calibration tab based on admin status
+        // Show/hide calibration and firmware tabs based on admin status
         if (calibrationTab) {
             calibrationTab.style.display = this.isAdmin ? 'inline-block' : 'none';
             console.log(`HMIManager: Calibration tab ${this.isAdmin ? 'shown' : 'hidden'}`);
@@ -234,6 +241,20 @@ class HMIManager {
             }
         } else {
             console.warn('HMIManager: Calibration tab not found in DOM');
+        }
+
+        if (firmwareUpdateTab) {
+            firmwareUpdateTab.style.display = this.isAdmin ? 'inline-block' : 'none';
+            console.log(`HMIManager: Firmware Update tab ${this.isAdmin ? 'shown' : 'hidden'}`);
+
+            if (!this.isAdmin) {
+                const firmwareContent = document.getElementById('firmware-update-tab');
+                if (firmwareContent && firmwareContent.classList.contains('active') && typeof window.showTab === 'function') {
+                    window.showTab('modules');
+                }
+            }
+        } else {
+            console.warn('HMIManager: Firmware Update tab not found in DOM');
         }
     }
 

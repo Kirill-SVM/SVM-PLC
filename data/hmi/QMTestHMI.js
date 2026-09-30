@@ -17,6 +17,27 @@ class QMTestHMI {
         this.moduleFirmware = {}; // Track firmware versions for modules
     }
 
+    normalizeDecimal(value) {
+        if (value === null || value === undefined || value === '') {
+            return NaN;
+        }
+        const normalized = String(value).replace(/,/g, '.').trim();
+        return parseFloat(normalized);
+    }
+
+    formatDecimal(value, digits = 3) {
+        const numericValue = this.normalizeDecimal(value);
+        if (Number.isNaN(numericValue)) {
+            return '0'.padEnd(digits + 1, '0');
+        }
+        return Number(numericValue).toFixed(digits);
+    }
+
+    normalizeDecimalInput(element) {
+        if (!element) return;
+        element.value = String(element.value || '').replace(/,/g, '.');
+    }
+
     /**
      * Get the HTML content for this HMI
      * @returns {string} HTML content
@@ -283,7 +304,7 @@ class QMTestHMI {
                 </style>
 
                 <div class="hmi-header">
-                    <h2>PLC Tester</h2>
+                    <h2>PLC Tester V1.0</h2>
                     <p>Automated Testing Interface</p>
                     <p id="plcSerialNumber" style="font-size: 0.85em; color: #6c757d; margin-top: 4px;">S/N: ---</p>
                     <p id="plcFirmware" style="font-size: 0.85em; color: #6c757d; margin-top: 2px;">FW: ---</p>
@@ -868,7 +889,7 @@ class QMTestHMI {
                             <td>${typeDisplay}</td>
                             <td>${channel.name || ''}</td>
                             <td class="value-cell ${isOutput ? 'output-cell' : isInput ? 'input-cell' : ''}">
-                                ${channel.value != null ? Number(channel.value).toFixed(3) : 'N/A'}
+                                ${channel.value != null ? this.formatDecimal(channel.value, 3) : 'N/A'}
                             </td>
                             <td>${displayUnit}</td>
                             <td>${statusIndicator}</td>
@@ -883,10 +904,10 @@ class QMTestHMI {
                                 </div>
                             </td>
                             <td class="setpoint-cell">
-                                ${channel.type === 'AI' ? `<input type="number" class="setpoint-input" data-channel="${channelKey}" step="0.001" placeholder="0.000" style="width: 70px; background: transparent; color: #8b0000; border: none; padding: 2px;">` : '-'}
+                                ${channel.type === 'AI' ? `<input type="text" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*" class="setpoint-input" data-channel="${channelKey}" step="0.001" placeholder="0.000" value="${this.formatDecimal(this.channelSetpoints[channelKey] || 0, 3)}" style="width: 70px; background: transparent; color: #8b0000; border: none; padding: 2px;">` : '-'}
                             </td>
                             <td class="calibration-cell">
-                                ${channel.type === 'AI' ? `<input type="number" class="cal-factor-input" data-channel="${channelKey}" step="0.001" min="0.1" max="10" value="${calibrationFactor.toFixed(3)}" style="width: 70px; background: transparent; color: #8b0000; border: none; padding: 2px;">` : '-'}
+                                ${channel.type === 'AI' ? `<input type="text" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*" class="cal-factor-input" data-channel="${channelKey}" step="0.00001" min="0.1" max="10" value="${this.formatDecimal(calibrationFactor, 5)}" style="width: 70px; background: transparent; color: #8b0000; border: none; padding: 2px;">` : '-'}
                             </td>
                             <td style="font-size: 10px; color: #888;">${moduleFW}</td>
                             <td>
@@ -945,7 +966,7 @@ class QMTestHMI {
                     const valueCell = row.cells[4];
                     if (valueCell) {
                         valueCell.className = `value-cell ${isOutput ? 'output-cell' : isInput ? 'input-cell' : ''}`;
-                        valueCell.textContent = channel.value != null ? Number(channel.value).toFixed(3) : 'N/A';
+                        valueCell.textContent = channel.value != null ? this.formatDecimal(channel.value, 3) : 'N/A';
                         
                         // AutoCal: Check if value changed and autocal is enabled for AI channels
                         if (channel.type === 'AI' && this.autoCalEnabled && channel.value != null) {
@@ -1054,7 +1075,7 @@ class QMTestHMI {
                     return;
                 }
 
-                const calValue = parseFloat(input.value);
+                const calValue = this.normalizeDecimal(input.value);
                 if (isNaN(calValue) || calValue <= 0) {
                     console.error('SystemTestHMI: Invalid calibration value:', input.value);
                     return;
@@ -1069,7 +1090,7 @@ class QMTestHMI {
                     // Update the input field to show the saved value
                     const input = document.querySelector(`.cal-factor-input[data-channel="${channelKey}"]`);
                     if (input) {
-                        input.value = calValue.toFixed(3);
+                        input.value = this.formatDecimal(calValue, 5);
                     }
                 } finally {
                     e.target.textContent = originalText;
@@ -1081,6 +1102,7 @@ class QMTestHMI {
         // Prevent form submission on Enter key in calibration inputs
         const calInputs = document.querySelectorAll('.cal-factor-input');
         calInputs.forEach(input => {
+            input.addEventListener('input', () => this.normalizeDecimalInput(input));
             input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
@@ -1119,7 +1141,7 @@ class QMTestHMI {
             return;
         }
 
-        const setpoint = parseFloat(setpointInput.value);
+        const setpoint = this.normalizeDecimal(setpointInput.value);
         if (isNaN(setpoint) || setpoint === 0) {
             alert('Please enter a valid setpoint value');
             return;
@@ -1132,7 +1154,7 @@ class QMTestHMI {
             return;
         }
 
-        const currentCalibration = parseFloat(calInput.value);
+        const currentCalibration = this.normalizeDecimal(calInput.value);
         if (isNaN(currentCalibration) || currentCalibration === 0) {
             alert('Invalid current calibration value');
             return;
@@ -1177,12 +1199,12 @@ class QMTestHMI {
         const newCalibration = (setpoint * currentCalibration) / currentValue;
 
         // Update calibration input
-        calInput.value = newCalibration.toFixed(3);
+        calInput.value = this.formatDecimal(newCalibration, 5);
 
         // Store the new calibration factor
         this.calibrationFactors[channelKey] = newCalibration;
 
-        console.log(`SystemTestHMI: Recalculated calibration for ${channelKey}: ${currentCalibration.toFixed(3)} -> ${newCalibration.toFixed(3)} (setpoint: ${setpoint}, current: ${currentValue})`);
+        console.log(`SystemTestHMI: Recalculated calibration for ${channelKey}: ${this.formatDecimal(currentCalibration, 5)} -> ${this.formatDecimal(newCalibration, 5)} (setpoint: ${this.formatDecimal(setpoint, 3)}, current: ${this.formatDecimal(currentValue, 3)})`);
     }
 
     /**
@@ -1191,13 +1213,15 @@ class QMTestHMI {
     bindSetpointEvents() {
         const setpointInputs = document.querySelectorAll('.setpoint-input');
         setpointInputs.forEach(input => {
+            input.addEventListener('input', () => this.normalizeDecimalInput(input));
             input.addEventListener('change', (e) => {
+                this.normalizeDecimalInput(e.target);
                 const channelKey = e.target.dataset.channel;
-                const setpoint = parseFloat(e.target.value);
+                const setpoint = this.normalizeDecimal(e.target.value);
                 
                 if (!isNaN(setpoint) && setpoint > 0) {
                     this.channelSetpoints[channelKey] = setpoint;
-                    console.log(`SystemTestHMI: Setpoint for ${channelKey} set to ${setpoint}`);
+                    console.log(`SystemTestHMI: Setpoint for ${channelKey} set to ${this.formatDecimal(setpoint, 3)}`);
                 }
             });
         });
@@ -1212,7 +1236,8 @@ class QMTestHMI {
         // Check if we have a setpoint for this channel
         const setpoint = this.channelSetpoints[channelKey];
         if (!setpoint || setpoint === 0) {
-            // No setpoint set, can't auto-calibrate
+            this.autoCalState = this.autoCalState || {};
+            delete this.autoCalState[channelKey];
             return;
         }
 
@@ -1220,6 +1245,8 @@ class QMTestHMI {
         // Minimum thresholds: 0.5V, 1mA, or 5°C
         if (currentValue < 0.5) {
             console.warn(`SystemTestHMI: AutoCal rejected - value too low (${currentValue}) for ${channelKey}, possible disconnect`);
+            this.autoCalState = this.autoCalState || {};
+            delete this.autoCalState[channelKey];
             return;
         }
 
@@ -1229,6 +1256,8 @@ class QMTestHMI {
             const dropPercent = ((previousValue - currentValue) / previousValue) * 100;
             if (dropPercent > 50) {
                 console.warn(`SystemTestHMI: AutoCal rejected - sudden drop (${dropPercent.toFixed(1)}%) detected for ${channelKey}, possible disconnect`);
+                this.autoCalState = this.autoCalState || {};
+                delete this.autoCalState[channelKey];
                 return;
             }
         }
@@ -1236,15 +1265,43 @@ class QMTestHMI {
         // Only autocal if current value is within 10% of setpoint
         const percentDiff = Math.abs((currentValue - setpoint) / setpoint) * 100;
         if (percentDiff > 10) {
-            // Value is too far from setpoint, skip autocal
+            // Value is too far from setpoint, clear any pending delay and skip autocal
+            this.autoCalState = this.autoCalState || {};
+            delete this.autoCalState[channelKey];
             return;
         }
 
         // Only proceed if measured value is more than 0.1% off setpoint
         if (percentDiff <= 0.1) {
             // Value is already very close to setpoint, no need to calibrate
+            this.autoCalState = this.autoCalState || {};
+            delete this.autoCalState[channelKey];
             return;
         }
+
+        const now = Date.now();
+        this.autoCalState = this.autoCalState || {};
+        const state = this.autoCalState[channelKey] || { lastAutoCalAt: 0, readyAt: 0 };
+
+        // Wait 2s after first valid detection for the ADC filter to settle.
+        if (!state.lastAutoCalAt && !state.readyAt) {
+            state.readyAt = now + 2000;
+            this.autoCalState[channelKey] = state;
+            return;
+        }
+
+        // Respect the 5s repeat interval after a calibration pass.
+        if (state.lastAutoCalAt && now - state.lastAutoCalAt < 5000) {
+            return;
+        }
+
+        // If we are due for a recalibration, allow it; otherwise wait for the 2s delay after detection.
+        if (state.readyAt && now < state.readyAt) {
+            return;
+        }
+
+        // Clear the pending delay as soon as the calibration is about to run.
+        state.readyAt = 0;
 
         // Get current calibration factor
         const currentCalibration = this.calibrationFactors[channelKey];
@@ -1269,6 +1326,10 @@ class QMTestHMI {
             console.warn(`SystemTestHMI: AutoCal rejected - calibration change too large (${calChangePercent.toFixed(1)}%) for ${channelKey}`);
             return;
         }
+
+        state.lastAutoCalAt = Date.now();
+        state.readyAt = state.lastAutoCalAt + 5000;
+        this.autoCalState[channelKey] = state;
 
         console.log(`SystemTestHMI: AutoCal ${channelKey}: ${currentCalibration.toFixed(3)} -> ${newCalibration.toFixed(3)} (setpoint: ${setpoint}, current: ${currentValue}, diff: ${percentDiff.toFixed(2)}%)`);
 
@@ -1316,7 +1377,7 @@ class QMTestHMI {
             return;
         }
 
-        const batchValue = parseFloat(batchInput.value);
+        const batchValue = this.normalizeDecimal(batchInput.value);
         if (isNaN(batchValue)) {
             alert('Please enter a valid numeric value');
             return;
@@ -1334,24 +1395,33 @@ class QMTestHMI {
             if (!module.channels) return;
 
             module.channels.forEach(channel => {
-                // Check if this is an AI channel of the specified type by examining module name
+                // Match AI channels by their actual unit when available, with module-name fallback
                 if (channel.type === 'AI') {
+                    const channelUnit = (channel.unit || '').trim().toLowerCase();
+                    const moduleName = (module.name || '').toLowerCase();
                     let matchesType = false;
-                    
-                    if (channelType === 'AI-PT100' && module.name.includes('PT100')) {
-                        matchesType = true;
-                    } else if (channelType === 'AI 0-10V' && module.name.includes('0_10V')) {
-                        matchesType = true;
-                    } else if (channelType === 'AI 0-20mA' && (module.name.includes('0_20MA') || module.name.includes('4_20MA'))) {
-                        matchesType = true;
+
+                    if (channelType === 'AI-PT100') {
+                        matchesType = moduleName.includes('pt100') || channelUnit === '°c' || channelUnit === 'c';
+                    } else if (channelType === 'AI 0-10V') {
+                        matchesType = channelUnit === 'v'
+                            || moduleName.includes('0-10v')
+                            || moduleName.includes('0_10v')
+                            || moduleName.includes('10v');
+                    } else if (channelType === 'AI 0-20mA') {
+                        matchesType = channelUnit === 'ma'
+                            || moduleName.includes('0-20ma')
+                            || moduleName.includes('0_20ma')
+                            || moduleName.includes('4-20ma')
+                            || moduleName.includes('4_20ma');
                     }
-                    
+
                     if (matchesType) {
                         const channelKey = `${module.id}-${channel.channel}`;
                         const setpointInput = document.querySelector(`.setpoint-input[data-channel="${channelKey}"]`);
-                        
+
                         if (setpointInput) {
-                            setpointInput.value = batchValue.toFixed(3);
+                            setpointInput.value = this.formatDecimal(batchValue, 3);
                             // Store setpoint for autocal
                             this.channelSetpoints[channelKey] = batchValue;
                             count++;
@@ -1623,7 +1693,7 @@ class QMTestHMI {
                         const calInput = document.querySelector(`.cal-factor-input[data-channel="${channelKey}"]`);
                         if (!calInput) continue;
 
-                        const calValue = parseFloat(calInput.value);
+                        const calValue = this.normalizeDecimal(calInput.value);
                         if (isNaN(calValue) || calValue <= 0) {
                             console.warn(`SystemTestHMI: Skipping invalid calibration value for ${channelKey}`);
                             continue;
@@ -1743,7 +1813,7 @@ class QMTestHMI {
         this.calibrationFactors[channelKey] = calValue;
 
         // Send CAL command: "cal [module] [channel] 1 [value]"
-        const calCommand = `cal ${module.id} ${channel.channel} 1 ${calValue.toFixed(3)}`;
+        const calCommand = `cal ${module.id} ${channel.channel} 1 ${this.formatDecimal(calValue, 5)}`;
         console.log('SystemTestHMI: Sending calibration command:', calCommand);
 
         try {

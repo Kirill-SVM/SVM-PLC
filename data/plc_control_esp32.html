@@ -10,7 +10,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SVM PLC Control Interface</title>
     <script>
-        const WEBPLC_VERSION = 'WebPLC V1.0.2';
+        const WEBPLC_VERSION = 'WebPLC V1.0.5';
     </script>
     <style>
         /* Uniform line height for all channels */
@@ -117,14 +117,40 @@
         .header-title {
             flex: 1;
             text-align: center;
+            min-width: 220px;
         }
 
-        .header-title h1 {
-            margin: 0;
-            font-size: 1.8em;
+        .header-system-name {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .system-name-label {
+            font-size: 10px;
+            color: #6c757d;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            font-weight: 700;
+        }
+
+        .system-name-input {
+            width: min(360px, 100%);
+            padding: 8px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 1.05em;
             font-weight: 600;
-            color: #2c3e50;
-            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.1);
+            color: #1f2937;
+            background: rgba(255, 255, 255, 0.9);
+            text-align: center;
+            box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+        }
+
+        .system-name-input:focus {
+            outline: 2px solid rgba(0, 123, 255, 0.25);
+            border-color: #80bdff;
         }
 
         .header-device-info {
@@ -134,6 +160,10 @@
             padding: 8px 12px;
             min-width: 180px;
             text-align: right;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 2px;
         }
 
         .device-info-title {
@@ -147,6 +177,13 @@
             font-size: 0.8em;
             color: #6c757d;
             line-height: 1.2;
+        }
+
+        .device-version {
+            font-size: 10px;
+            color: #666;
+            line-height: 1.2;
+            margin-top: 2px;
         }
 
         /* Header minimize button styles */
@@ -2421,14 +2458,17 @@
                              onerror="console.log('Logo failed to load'); this.style.display='none';">
                     </div>
                     <div class="header-title">
-                        <h1>SVM PLC Control Interface</h1>
-                        <div id="webplcVersion" style="font-size: 10px; color: #666; margin-top: -5px;">WebPLC V1.0.1</div>
+                        <div class="header-system-name">
+                            <label for="systemNameInput" class="system-name-label">System Name</label>
+                            <input id="systemNameInput" class="system-name-input" type="text" maxlength="60" placeholder="Main Control" aria-label="System name">
+                        </div>
                     </div>
                     <div class="header-device-info">
                         <div class="device-info-title">Device Information</div>
                         <div class="device-info-details" id="plcInfoHeader">
                             Not connected
                         </div>
+                        <div id="webplcVersion" class="device-version">WebPLC V1.0.1</div>
                     </div>
                     <div class="header-minimize-btn">
                         <button id="headerMinimizeBtn" class="minimize-btn" onclick="toggleHeaderMinimize()" title="Minimize header">
@@ -2511,9 +2551,9 @@
                     <div class="sub-tab" onclick="showTab('channels')">Channel List</div>
                     <div class="sub-tab" onclick="showTab('hmi-files')">HMI Files</div>
                     <div class="sub-tab" onclick="showTab('terminal')">Terminal</div>
-                    <div class="sub-tab" onclick="showTab('simulator')">Simulator</div>
+                    <div id="simulatorTab" class="sub-tab" onclick="showTab('simulator')" style="display: none;">Simulator</div>
                     <div class="sub-tab" onclick="showTab('wifi')">WiFi/LAN</div>
-                    <div class="sub-tab" onclick="showTab('firmware-update')">Firmware Update</div>
+                    <div id="firmwareUpdateTab" class="sub-tab" onclick="showTab('firmware-update')">Firmware Update</div>
                     <div class="sub-tab" onclick="showTab('api-help')">API Help</div>
                         </div>
                     </div>
@@ -3118,6 +3158,74 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
         }
 
+        function getStoredSystemName() {
+            try {
+                return localStorage.getItem('webplc-system-name') || '';
+            } catch (error) {
+                console.warn('Failed to read saved system name:', error);
+                return '';
+            }
+        }
+
+        async function syncSystemNameToDevice(name) {
+            const trimmedName = String(name || '').trim();
+            try {
+                await fetch('/api/system/name', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: trimmedName || 'SVM PLC Control' })
+                });
+            } catch (error) {
+                console.warn('Failed to sync system name to device:', error);
+            }
+        }
+
+        function saveSystemName(name) {
+            try {
+                const trimmedName = String(name || '').trim();
+                if (trimmedName) {
+                    localStorage.setItem('webplc-system-name', trimmedName);
+                } else {
+                    localStorage.removeItem('webplc-system-name');
+                }
+                document.title = trimmedName ? `${trimmedName} - SVM PLC Control Interface` : 'SVM PLC Control Interface';
+            } catch (error) {
+                console.warn('Failed to save system name:', error);
+            }
+
+            syncSystemNameToDevice(name);
+        }
+
+        async function initializeSystemName() {
+            const systemNameInput = document.getElementById('systemNameInput');
+            if (!systemNameInput) return;
+
+            let initialName = getStoredSystemName();
+            try {
+                const response = await fetch('/api/system/name');
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data && typeof data.name === 'string' && data.name.trim()) {
+                        initialName = data.name.trim();
+                        localStorage.setItem('webplc-system-name', initialName);
+                    }
+                }
+            } catch (error) {
+                console.warn('Failed to load saved system name from device:', error);
+            }
+
+            systemNameInput.value = initialName;
+            document.title = initialName ? `${initialName} - SVM PLC Control Interface` : 'SVM PLC Control Interface';
+
+            systemNameInput.addEventListener('input', (event) => {
+                saveSystemName(event.target.value);
+            });
+
+            systemNameInput.addEventListener('change', (event) => {
+                saveSystemName(event.target.value);
+            });
+        }
+
         function initializeHeaderVersion() {
             const versionElement = document.getElementById('webplcVersion');
             if (versionElement) {
@@ -3246,8 +3354,13 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
         }
 
         function showTab(tabId) {
-            if (tabId === 'calibration' && plcController && plcController.hmiManager && !plcController.hmiManager.isAdmin) {
-                showToast('Admin login required to access Calibration tab.', 'warning', 'Access Restricted');
+            if (tabId === 'simulator') {
+                tabId = 'modules';
+            }
+
+            if ((tabId === 'calibration' || tabId === 'firmware-update') && plcController && plcController.hmiManager && !plcController.hmiManager.isAdmin) {
+                const accessName = tabId === 'calibration' ? 'Calibration' : 'Firmware Update';
+                showToast(`Admin login required to access ${accessName} tab.`, 'warning', 'Access Restricted');
                 tabId = 'modules';
             }
 
@@ -4691,8 +4804,13 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             let unit = '';
                             if (type.includes('A')) {
                                 if (type === 'AI') {
-                                    // AI modules: check if it's voltage (0-10V) or current (4-20mA) based on module name
-                                    unit = moduleName.includes('0-10V') ? 'V' : 'mA';
+                                    const nameUpper = moduleName.toUpperCase();
+                                    if (nameUpper.includes('PT100')) {
+                                        unit = '°C';
+                                    } else {
+                                        // AI modules: check if it's voltage (0-10V) or current (4-20mA) based on module name
+                                        unit = nameUpper.includes('0-10V') ? 'V' : 'mA';
+                                    }
                                 } else if (type === 'AO') {
                                     // AO modules: check module name pattern for voltage or current
                                     // Look for patterns like AO4_0-10V or AO4_0-20MA
@@ -5444,6 +5562,10 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 const typeUpper = String(channelConfig.type || '').toUpperCase();
                 const nameUpper = String(channelConfig.name || '').toUpperCase();
+
+                if (nameUpper.includes('PT100')) {
+                    return ' °C';
+                }
 
                 if (typeUpper === 'AO' || typeUpper === 'AI') {
                     return ' V';
@@ -8482,6 +8604,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
             
             initializeHeaderVersion();
+            initializeSystemName();
 
             // Setup view toggle (HMI is default)
             setupViewToggle();

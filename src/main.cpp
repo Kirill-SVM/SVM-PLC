@@ -5,8 +5,13 @@
 // pio run --target upload  
 // pio run --target uploadfs  
 
+// nur firmware.bin und littlefs bauen:
+// pio run --target buildfs
+// pio run --target build
+
 
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <ETH.h>
 #include <DNSServer.h>
 #include <WebServer.h>
@@ -22,6 +27,7 @@
 // WiFi Configuration - Runtime variables
 String ap_ssid = "PLC-Control";
 String ap_password = "plc123456";
+String systemName = "SVM PLC Control";
 String plcSerialNumber = "";
 String sta_ssid = "";
 String sta_password = "";
@@ -70,9 +76,14 @@ bool plcConnected = false;
 unsigned long lastPlcCommunication = 0;
 String lastPlcResponse = "";
 
-// Cached module configuration for /api/data
+// Cached PLC snapshot for read-only API endpoints
 std::vector<String> cachedModuleNames;
+String cachedPlcListData = "";
+String cachedPlcValuesData = "";
 bool moduleConfigCached = false;
+bool plcDataCacheValid = false;
+unsigned long lastPlcDataRefresh = 0;
+const unsigned long PLC_DATA_CACHE_INTERVAL = 250;
 bool ledState = false;
 unsigned long lastHeartbeat = 0;
 unsigned long lastWiFiCheck = 0;
@@ -96,6 +107,12 @@ String fallbackApSsid();
 String buildApSsid(const String& plcIdnResponse = "");
 void updateAccessPointSsid();
 void maintainAccessPoint();
+bool extractPlcSerialFromIdn(const String& response);
+
+constexpr uint16_t UDP_BROADCAST_PORT = 30718;
+const uint8_t UDP_BROADCAST_REQUEST[4] = {0x00, 0x00, 0x00, 0xF6};
+const uint8_t UDP_BROADCAST_REPLY_HEADER[4] = {0x00, 0x00, 0x00, 0xF8};
+WiFiUDP udpBroadcast;
 
 struct ChannelListEntry {
   int moduleNo;
@@ -202,17 +219,7 @@ public:
       String response = sendCommand("*IDN?", 1000);
       Serial.println("[PLC] probe response: " + response);
       if (response.length() > 0 && !response.startsWith("ERROR")) {
-        String idnUpper = response;
-        idnUpper.toUpperCase();
-        int serialMarker = idnUpper.indexOf("S/N:");
-        if (serialMarker >= 0) {
-          plcSerialNumber = response.substring(serialMarker + 4);
-          plcSerialNumber.trim();
-          int separator = plcSerialNumber.indexOf(' ');
-          if (separator > 0) {
-            plcSerialNumber = plcSerialNumber.substring(0, separator);
-          }
-        }
+        extractPlcSerialFromIdn(response);
         updateAccessPointSsid();
         plcConnected = true;
         consecutiveQueryErrors = 0;
@@ -438,7 +445,100 @@ public:
 
 PLCController plc;
 
+bool extractPlcSerialFromIdn(const String& response) {
+  if (response.length() == 0) {
+    return false;
+  }
+
+  String idnUpper = response;
+  idnUpper.toUpperCase();
+  int serialMarker = idnUpper.indexOf("S/N:");
+  if (serialMarker < 0) {
+    return false;
+  }
+
+  plcSerialNumber = response.substring(serialMarker + 4);
+  plcSerialNumber.trim();
+  int separator = plcSerialNumber.indexOf(' ');
+  if (separator > 0) {
+    plcSerialNumber = plcSerialNumber.substring(0, separator);
+  }
+  return plcSerialNumber.length() > 0;
+}
+
+String getUdpIdnPayload() {
+  String payload;
+  if (!plc.isConnected() && !plc.connectToPLC()) {
+    payload = "SVM PLC SN: 00000 - FW: unknown";
+  } else {
+    String response = plc.sendCommand("*IDN?", 1000);
+    if (response.length() == 0 || response.startsWith("ERROR")) {
+      payload = "SVM PLC SN: 00000 - FW: unknown";
+    } else {
+      response.trim();
+      payload = response;
+    }
+  }
+
+  String trimmedSystemName = systemName;
+  trimmedSystemName.trim();
+  if (trimmedSystemName.length() > 0 && trimmedSystemName != "SVM PLC Control") {
+    payload += " : " + trimmedSystemName;
+  }
+  return payload;
+}
+
+bool isUdpBroadcastRequest(const uint8_t* data, size_t length) {
+  return length == sizeof(UDP_BROADCAST_REQUEST) &&
+         memcmp(data, UDP_BROADCAST_REQUEST, sizeof(UDP_BROADCAST_REQUEST)) == 0;
+}
+
+void handleUdpBroadcast() {
+  int packetSize = udpBroadcast.parsePacket();
+  if (packetSize <= 0) {
+    return;
+  }
+
+  uint8_t packet[64];
+  size_t len = udpBroadcast.read(packet, sizeof(packet));
+  if (len == 0) {
+    return;
+  }
+
+  if (!isUdpBroadcastRequest(packet, len)) {
+    return;
+  }
+
+  IPAddress remoteIp = udpBroadcast.remoteIP();
+  uint16_t remotePort = udpBroadcast.remotePort();
+  String idnPayload = getUdpIdnPayload();
+
+  const size_t maxReplyLength = 64;
+  uint8_t reply[maxReplyLength];
+  memset(reply, 0, sizeof(reply));
+  memcpy(reply, UDP_BROADCAST_REPLY_HEADER, sizeof(UDP_BROADCAST_REPLY_HEADER));
+
+  size_t payloadLength = idnPayload.length();
+  if (payloadLength > maxReplyLength - sizeof(UDP_BROADCAST_REPLY_HEADER)) {
+    payloadLength = maxReplyLength - sizeof(UDP_BROADCAST_REPLY_HEADER);
+  }
+
+  for (size_t i = 0; i < payloadLength; ++i) {
+    reply[sizeof(UDP_BROADCAST_REPLY_HEADER) + i] = (uint8_t)idnPayload.charAt(i);
+  }
+
+  udpBroadcast.beginPacket(remoteIp, remotePort);
+  udpBroadcast.write(reply, sizeof(UDP_BROADCAST_REPLY_HEADER) + payloadLength);
+  udpBroadcast.endPacket();
+
+  Serial.printf("[UDP] request from %s:%u matched 00 00 00 F6 -> sent 00 00 00 F8 %s\n",
+                remoteIp.toString().c_str(), remotePort, idnPayload.c_str());
+}
+
 // Function declarations
+String buildDeviceHostname();
+void loadSystemNameConfig();
+void saveSystemNameConfig();
 void initializeEthernet();
 bool networkIsConnected();
 String getNetworkIP();
@@ -506,6 +606,8 @@ void setup() {
   Serial.println("LittleFS initialized successfully");
   loadChannelListEntries();
   
+  loadSystemNameConfig();
+
   // Initialize PLC communication
   Serial.println("Initializing PLC serial...");
   plc.initializeSerial();
@@ -523,6 +625,9 @@ void setup() {
   Serial.println("Setting up web server...");
   setupWebServer();
   
+  udpBroadcast.begin(UDP_BROADCAST_PORT);
+  Serial.println("UDP listener active on port " + String(UDP_BROADCAST_PORT));
+
   server.begin();
   plcStartupWaitingForClient = false;
   plcStartupRetryActive = true;
@@ -547,9 +652,16 @@ void setup() {
 }
 
 void initializeEthernet() {
-  WiFi.mode(WIFI_OFF);
-  ETH.setHostname("SVM-PLC");
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true);
+  WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE);     
+  String hostname = buildDeviceHostname();
+  WiFi.setHostname(hostname.c_str());
+  ETH.setHostname(hostname.c_str());
+  ArduinoOTA.setHostname(hostname.c_str());
+
   Serial.println("Initializing Ethernet for WT32-ETH01...");
+  Serial.println("Hostname: " + hostname);
   Serial.printf("ETH config: phy=%d mdc=%d mdio=%d power=%d clk=GPIO0_IN\n",
     ETH_PHY_ADDR_CFG, ETH_PHY_MDC_CFG, ETH_PHY_MDIO_CFG, ETH_PHY_POWER_CFG);
   Serial.println("LAN mode: " + String(lan_dhcp_enabled ? "DHCP" : "Static"));
@@ -584,7 +696,9 @@ void initializeEthernet() {
   );
 
   delay(2000);
+  ETH.setHostname(hostname.c_str());
   ethernetLinkUp = ETH.linkUp();
+  Serial.println("Ethernet Hostname: " + String(ETH.getHostname()));
   Serial.println("Ethernet initialization complete");
   Serial.println("Ethernet link: " + String(ethernetLinkUp ? "up" : "down"));
   if (ethernetActive) {
@@ -595,7 +709,7 @@ void initializeEthernet() {
   }
 
   if (!ethernetLinkUp) {
-    Serial.println("PHY did not establish link. Check board power/reset/PHY wiring.");
+    Serial.println("PHY did not establish link.");
   }
 }
 
@@ -679,6 +793,97 @@ bool parseFloatStrict(const String& input, float& outValue) {
 
   outValue = parsed;
   return true;
+}
+
+void parseListDataToModuleNames(const String& listData, std::vector<String>& moduleNames) {
+  moduleNames.clear();
+  if (listData.length() == 0) {
+    return;
+  }
+
+  int startPos = 0;
+  int endPos = 0;
+  while ((endPos = listData.indexOf('\n', startPos)) != -1) {
+    String line = listData.substring(startPos, endPos);
+    line.replace("\r", "");
+    line.trim();
+    startPos = endPos + 1;
+
+    if (line.length() == 0 || line == "ID Module" || line == "<===========" || line == ">") {
+      continue;
+    }
+
+    int spaceIdx = line.indexOf(' ');
+    String idStr, name;
+    if (spaceIdx == -1) {
+      idStr = line;
+      name = "";
+    } else {
+      idStr = line.substring(0, spaceIdx);
+      name = line.substring(spaceIdx + 1);
+      name.trim();
+    }
+
+    int moduleId = idStr.toInt();
+    if (name.length() == 0) {
+      name = "Module " + String(moduleId);
+    }
+    moduleNames.push_back(name);
+  }
+
+  if (startPos < listData.length()) {
+    String line = listData.substring(startPos);
+    line.replace("\r", "");
+    line.trim();
+    if (line.length() > 0 && line != "ID Module" && line != "<===========" && line != ">") {
+      int spaceIdx = line.indexOf(' ');
+      String idStr, name;
+      if (spaceIdx == -1) {
+        idStr = line;
+        name = "";
+      } else {
+        idStr = line.substring(0, spaceIdx);
+        name = line.substring(spaceIdx + 1);
+        name.trim();
+      }
+      int moduleId = idStr.toInt();
+      if (name.length() == 0) name = "Module " + String(moduleId);
+      moduleNames.push_back(name);
+    }
+  }
+}
+
+void refreshPLCDataCache() {
+  if (!plc.isConnected()) {
+    plcDataCacheValid = false;
+    return;
+  }
+
+  unsigned long now = millis();
+  if (now - lastPlcDataRefresh < PLC_DATA_CACHE_INTERVAL) {
+    return;
+  }
+  lastPlcDataRefresh = now;
+
+  String listData = plc.sendCommand("LIST", 5000);
+  if (listData.startsWith("ERROR") || listData.length() == 0) {
+    Serial.println("[CACHE] Failed to refresh PLC list cache");
+    return;
+  }
+
+  cachedPlcListData = listData;
+  parseListDataToModuleNames(listData, cachedModuleNames);
+  moduleConfigCached = true;
+
+  String valuesData = plc.sendCommand("?", 5000);
+  if (valuesData.startsWith("ERROR") || valuesData.length() == 0) {
+    Serial.println("[CACHE] Failed to refresh PLC value cache");
+    return;
+  }
+
+  cachedPlcValuesData = valuesData;
+  plcDataCacheValid = true;
+  Serial.println("[CACHE] PLC snapshot refreshed");
 }
 
 void parseCsvLine(const String& line, std::vector<String>& fields) {
@@ -845,6 +1050,37 @@ void saveLanConfig() {
   preferences.end();
 }
 
+void loadSystemNameConfig() {
+  preferences.begin("system", false);
+  systemName = preferences.getString("name", "SVM PLC Control");
+  systemName.trim();
+  if (systemName.length() == 0) {
+    systemName = "SVM PLC Control";
+  }
+  preferences.end();
+}
+
+void saveSystemNameConfig() {
+  preferences.begin("system", false);
+  String nameToSave = systemName;
+  nameToSave.trim();
+  if (nameToSave.length() == 0) {
+    nameToSave = "SVM PLC Control";
+  }
+  preferences.putString("name", nameToSave);
+  preferences.end();
+}
+
+String buildDeviceHostname() {
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  mac.toUpperCase();
+  if (mac.length() > 6) {
+    mac = mac.substring(mac.length() - 6);
+  }
+  return "SVM-PLC-" + mac;
+}
+
 String fallbackApSsid() {
   String mac = WiFi.macAddress();
   mac.replace(":", "");
@@ -974,7 +1210,12 @@ void setupWiFi() {
   
   // Disable WiFi persistence to avoid flash wear
   WiFi.persistent(false);
-  WiFi.setHostname("SVM-PLC");
+  String hostname = buildDeviceHostname();
+  WiFi.setHostname(hostname.c_str());
+  ETH.setHostname(hostname.c_str());
+  WiFi.softAPsetHostname(hostname.c_str());
+  Serial.println("WiFi Hostname: " + hostname);
+  Serial.println("AP Hostname: " + hostname);
   
   // Keep the AP available during startup even when disabled in preferences.
   // It remains available indefinitely until a configured STA connection is active.
@@ -1199,7 +1440,9 @@ void resetWiFiConfig() {
 
 void setupOTA() {
   // OTA hostname
-  ArduinoOTA.setHostname("SVM-PLC");
+  String hostname = buildDeviceHostname();
+  ArduinoOTA.setHostname(hostname.c_str());
+  Serial.println("OTA Hostname: " + hostname);
   
   // OTA password (optional but recommended)
   ArduinoOTA.setPassword("plc123456");
@@ -1378,7 +1621,7 @@ String handleVirtualCommand(String command) {
   String baseCmd = partCount > 0 ? parts[0] : "";
 
   if (command == "*IDN?" || cmdUpper == "SN?") {
-    return "SVM PLC Virtual Simulator v1.0 S/N:12345";
+    return "SVM PLC SN: 00000 - FW: V1.0.5";
   } else if (cmdUpper == "LIST") {
     String response = "ID Module\n<===========\n";
     for (size_t i = 0; i < virtualModules.size(); i++) {
@@ -1765,53 +2008,76 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
 
-  // Get current PLC data
+  // Get current PLC data from the cached background snapshot.
   server.on("/api/plc/data", HTTP_GET, []() {
    Serial.println("[WEB] /api/plc/data requested");
     DynamicJsonDocument response(4096);
 
-    response["success"] = true;
+    response["success"] = plcDataCacheValid;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
 
-    if (plc.isConnected()) {
-      String plcData = plc.sendCommand("?", 5000);
-      if (!plcData.startsWith("ERROR")) {
-        response["message"] = "PLC data retrieved successfully";
-        response["raw"] = plcData;
+    if (plcDataCacheValid && cachedPlcValuesData.length() > 0) {
+      response["message"] = "PLC data retrieved from cache";
+      response["raw"] = cachedPlcValuesData;
 
-        JsonArray lines = response.createNestedArray("lines");
-        String tempResponse = plcData;
-        int startPos = 0;
-        int endPos = 0;
+      JsonArray lines = response.createNestedArray("lines");
+      String tempResponse = cachedPlcValuesData;
+      int startPos = 0;
+      int endPos = 0;
 
-        while ((endPos = tempResponse.indexOf('\n', startPos)) != -1) {
-          String line = tempResponse.substring(startPos, endPos);
-          line.replace("\r", "");
-          if (line.length() > 0) {
-            lines.add(line);
-          }
-          startPos = endPos + 1;
+      while ((endPos = tempResponse.indexOf('\n', startPos)) != -1) {
+        String line = tempResponse.substring(startPos, endPos);
+        line.replace("\r", "");
+        if (line.length() > 0) {
+          lines.add(line);
         }
+        startPos = endPos + 1;
+      }
 
-        if (startPos < tempResponse.length()) {
-          String line = tempResponse.substring(startPos);
-          line.replace("\r", "");
-          line.trim();
-          if (line.length() > 0) {
-            lines.add(line);
-          }
+      if (startPos < tempResponse.length()) {
+        String line = tempResponse.substring(startPos);
+        line.replace("\r", "");
+        line.trim();
+        if (line.length() > 0) {
+          lines.add(line);
         }
-      } else {
-        response["message"] = "PLC data request failed";
-        response["raw"] = "";
       }
     } else {
-      response["message"] = "PLC is not connected";
+      response["message"] = "PLC data cache not ready";
+      response["raw"] = "";
     }
 
     String responseStr;
     serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Get the PLC module list as a plain JSON array of module names.
+  server.on("/api/list", HTTP_GET, []() {
+    Serial.println("[WEB] /api/list requested");
+
+    String listData = cachedPlcListData;
+
+    if (simulatorActive) {
+      listData = handleVirtualCommand("LIST");
+    }
+
+    if (listData.length() == 0 || listData.startsWith("ERROR")) {
+      server.send(200, "application/json", "[]");
+      return;
+    }
+
+    DynamicJsonDocument doc(4096);
+    JsonArray modules = doc.to<JsonArray>();
+
+    parseListDataToModuleNames(listData, cachedModuleNames);
+    for (const String& moduleName : cachedModuleNames) {
+      modules.add(moduleName);
+    }
+
+    String responseStr;
+    serializeJson(doc, responseStr);
     server.send(200, "application/json", responseStr);
   });
 
@@ -1820,109 +2086,27 @@ void setupAPIEndpoints() {
     Serial.println("[WEB] /api/data requested");
     DynamicJsonDocument response(8192);
 
-    response["success"] = true;
+    response["success"] = plcDataCacheValid;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
 
-    if (!plc.isConnected()) {
-      response["message"] = "PLC is not connected";
+    if (!plcDataCacheValid || cachedPlcValuesData.length() == 0) {
+      response["message"] = "PLC data cache not ready";
       String responseStr;
       serializeJson(response, responseStr);
       server.send(200, "application/json", responseStr);
       return;
     }
 
-    // 1. Get module configuration only once per session.
-    std::vector<String> moduleNames;
-    if (moduleConfigCached) {
-      Serial.println("[WEB] /api/data using cached module configuration");
-      moduleNames = cachedModuleNames;
-    } else {
-      String listData = plc.sendCommand("LIST", 5000);
-      Serial.println("[WEB] /api/data LIST raw: " + listData);
-
-      if (listData.startsWith("ERROR")) {
-        response["success"] = false;
-        response["message"] = "Failed to read module configuration";
-        String responseStr;
-        serializeJson(response, responseStr);
-        server.send(200, "application/json", responseStr);
-        return;
-      }
-
-      int listPos = 0;
-      int listEnd = 0;
-      while ((listEnd = listData.indexOf('\n', listPos)) != -1) {
-        String line = listData.substring(listPos, listEnd);
-        line.replace("\r", "");
-        line.trim();
-        listPos = listEnd + 1;
-
-        if (line.length() == 0 || line == "ID Module" || line == "<===========" || line == ">") {
-          continue;
-        }
-
-        int spaceIdx = line.indexOf(' ');
-        String idStr, name;
-        if (spaceIdx == -1) {
-          idStr = line;
-          name = "";
-        } else {
-          idStr = line.substring(0, spaceIdx);
-          name = line.substring(spaceIdx + 1);
-          name.trim();
-        }
-
-        int moduleId = idStr.toInt();
-        if (name.length() == 0) {
-          name = "Module " + String(moduleId);
-        }
-        moduleNames.push_back(name);
-      }
-      // Last line
-      if (listPos < listData.length()) {
-        String line = listData.substring(listPos);
-        line.replace("\r", "");
-        line.trim();
-        if (line.length() > 0 && line != "ID Module" && line != "<===========" && line != ">") {
-          int spaceIdx = line.indexOf(' ');
-          String idStr, name;
-          if (spaceIdx == -1) {
-            idStr = line;
-            name = "";
-          } else {
-            idStr = line.substring(0, spaceIdx);
-            name = line.substring(spaceIdx + 1);
-            name.trim();
-          }
-          int moduleId = idStr.toInt();
-          if (name.length() == 0) name = "Module " + String(moduleId);
-          moduleNames.push_back(name);
-        }
-      }
-
-      cachedModuleNames = moduleNames;
-      moduleConfigCached = true;
+    std::vector<String> moduleNames = cachedModuleNames;
+    if (moduleNames.empty() && cachedPlcListData.length() > 0) {
+      parseListDataToModuleNames(cachedPlcListData, moduleNames);
     }
 
-    // 2. Get current values
-    String valuesData = plc.sendCommand("?", 5000);
-    Serial.println("[WEB] /api/data ? raw: " + valuesData);
-
-    if (valuesData.startsWith("ERROR")) {
-      response["success"] = false;
-      response["message"] = "Failed to read PLC data";
-      response["values_error"] = true;
-      String responseStr;
-      serializeJson(response, responseStr);
-      server.send(200, "application/json", responseStr);
-      return;
-    }
-
+    String valuesData = cachedPlcValuesData;
     response["message"] = "PLC data parsed successfully";
     response["timestamp"] = "";
 
-    // Parse value lines: first line is timestamp, then one line per module
     std::vector<String> valueLines;
     int valPos = 0;
     int valEnd = 0;
@@ -1944,13 +2128,11 @@ void setupAPIEndpoints() {
       }
     }
 
-    // First value line is the timestamp/header
     if (valueLines.size() > 0) {
       response["timestamp"] = valueLines[0];
       valueLines.erase(valueLines.begin());
     }
 
-    // Helper: look up module name by slot id
     auto findModuleName = [&](int moduleId) -> String {
       if (moduleId >= 0 && moduleId < (int)moduleNames.size()) {
         return moduleNames[moduleId];
@@ -1958,7 +2140,6 @@ void setupAPIEndpoints() {
       return "Module " + String(moduleId);
     };
 
-    // Helper: determine channel count and type from module name
     auto getModuleChannelInfo = [](const String& moduleName, int& channelCount, String& channelType, String& unit) {
       String nameUpper = moduleName;
       nameUpper.toUpperCase();
@@ -2011,7 +2192,8 @@ void setupAPIEndpoints() {
         channelCount = numStr.toInt();
         if (channelCount == 0) channelCount = 4;
         channelType = "AI";
-        unit = nameUpper.indexOf("0-10V") >= 0 ? "V" : (nameUpper.indexOf("4-20MA") >= 0 || nameUpper.indexOf("0-20MA") >= 0 ? "mA" : "");
+        if (nameUpper.indexOf("PT100") >= 0) unit = "°C";
+        else unit = nameUpper.indexOf("0-10V") >= 0 ? "V" : (nameUpper.indexOf("4-20MA") >= 0 || nameUpper.indexOf("0-20MA") >= 0 ? "mA" : "");
       } else if (nameUpper.startsWith("AO")) {
         String numStr = "";
         for (int c = 2; c < nameUpper.length(); c++) {
@@ -2030,7 +2212,6 @@ void setupAPIEndpoints() {
       }
     };
 
-    // Helper: add channel object to array
     auto addChannel = [&](JsonArray& channelsArray, int moduleId, const String& moduleName, const String& nameUpper,
                          const String& channelType, const String& unit, int valueIndex, const String& valueStr) {
       JsonObject chObj = channelsArray.createNestedObject();
@@ -2077,8 +2258,6 @@ void setupAPIEndpoints() {
       }
     };
 
-    // Build JSON from value lines, using LIST to resolve module names.
-    // Iterate over every value line so slots with empty LIST names are included.
     JsonArray modulesArray = response.createNestedArray("modules");
     for (size_t i = 0; i < valueLines.size(); i++) {
       int moduleId = (int)i;
@@ -2091,8 +2270,6 @@ void setupAPIEndpoints() {
       String unit = "";
       getModuleChannelInfo(moduleName, channelCount, channelType, unit);
 
-      // If the module name is unknown, derive channel count from the actual
-      // number of tab-separated values so the data is still exposed.
       String line = valueLines[i];
       int actualCount = 1;
       for (int c = 0; c < line.length(); c++) {
@@ -2118,7 +2295,6 @@ void setupAPIEndpoints() {
         addChannel(channelsArray, moduleId, moduleName, nameUpper, channelType, unit, valueIndex, valueStr);
         valueIndex++;
       }
-      // Last value
       if (tabPos < line.length() && valueIndex < channelCount) {
         String valueStr = line.substring(tabPos);
         valueStr.trim();
@@ -2572,6 +2748,51 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
 
+  // Get / set system name configuration
+  server.on("/api/system/name", HTTP_GET, []() {
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    response["name"] = systemName;
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  server.on("/api/system/name", HTTP_POST, []() {
+    DynamicJsonDocument request(512);
+    DynamicJsonDocument response(512);
+
+    if (server.hasArg("plain")) {
+      DeserializationError error = deserializeJson(request, server.arg("plain"));
+      if (error) {
+        response["success"] = false;
+        response["message"] = "Invalid JSON: " + String(error.c_str());
+      } else {
+        if (request.containsKey("name")) {
+          systemName = request["name"].as<String>();
+          systemName.trim();
+          if (systemName.length() == 0) {
+            systemName = "SVM PLC Control";
+          }
+          saveSystemNameConfig();
+          response["success"] = true;
+          response["name"] = systemName;
+          response["message"] = "System name saved";
+        } else {
+          response["success"] = false;
+          response["message"] = "Missing name field";
+        }
+      }
+    } else {
+      response["success"] = false;
+      response["message"] = "Invalid request format - no body";
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
   // Get WiFi configuration
   server.on("/api/wifi/config", HTTP_GET, []() {
     DynamicJsonDocument response(1024);
@@ -2982,6 +3203,7 @@ void handleFilesystemUpload() {
 
 void loop() {
   server.handleClient();
+  handleUdpBroadcast();
   if (wifiApStarted) {
     dnsServer.processNextRequest();
   }
@@ -3003,6 +3225,8 @@ void loop() {
     }
   }
   
+  refreshPLCDataCache();
+
   // PLC heartbeat and monitoring
   // plc.heartbeat();
 
