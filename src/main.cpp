@@ -23,6 +23,9 @@
 #include <ArduinoOTA.h>
 #include <Preferences.h>
 #include <Update.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
 
 // WiFi Configuration - Runtime variables
 String ap_ssid = "PLC-Control";
@@ -77,6 +80,20 @@ unsigned long lastPlcCommunication = 0;
 String lastPlcResponse = "";
 
 // Cached PLC snapshot for read-only API endpoints
+struct PlcSnapshot {
+  bool valid = false;
+  uint32_t sequence = 0;
+  uint32_t updatedAtMs = 0;
+  String listData = "";
+  String valuesData = "";
+  std::vector<String> moduleNames;
+};
+
+SemaphoreHandle_t plcSnapshotMutex = nullptr;
+SemaphoreHandle_t plcSerialMutex = nullptr;
+PlcSnapshot plcSnapshot;
+TaskHandle_t plcPollTaskHandle = nullptr;
+
 std::vector<String> cachedModuleNames;
 String cachedPlcListData = "";
 String cachedPlcValuesData = "";
@@ -108,6 +125,7 @@ String buildApSsid(const String& plcIdnResponse = "");
 void updateAccessPointSsid();
 void maintainAccessPoint();
 bool extractPlcSerialFromIdn(const String& response);
+void plcPollTask(void* parameter);
 
 constexpr uint16_t UDP_BROADCAST_PORT = 30718;
 const uint8_t UDP_BROADCAST_REQUEST[4] = {0x00, 0x00, 0x00, 0xF6};
@@ -207,6 +225,13 @@ public:
   }
   
   bool connectToPLC() {
+    bool success = false;
+    bool lockHeld = false;
+
+    if (plcSerialMutex != nullptr) {
+      lockHeld = (xSemaphoreTake(plcSerialMutex, portMAX_DELAY) == pdTRUE);
+    }
+
     Serial.println("[PLC] connectToPLC() start");
 
     // Some PLCs emit startup text on the UART until control mode is entered.
@@ -216,7 +241,7 @@ public:
     // Give the PLC a couple of chances to answer after startup chatter.
     for (int probe = 0; probe < 3; probe++) {
       Serial.println("[PLC] probe " + String(probe + 1) + "/3");
-      String response = sendCommand("*IDN?", 1000);
+      String response = sendCommandInternal("*IDN?", 1000);
       Serial.println("[PLC] probe response: " + response);
       if (response.length() > 0 && !response.startsWith("ERROR")) {
         extractPlcSerialFromIdn(response);
@@ -227,8 +252,8 @@ public:
         plcStartupRetryActive = false;
         plcStartupRetryDeadline = 0;
         plcStartupRetryLastAttempt = 0;
-        Serial.println("[PLC] connect success");
-        return true;
+        success = true;
+        break;
       }
 
       // Clear any partial input and give the PLC a moment before retrying.
@@ -241,8 +266,16 @@ public:
       delay(250);
     }
 
-    Serial.println("[PLC] connect failed");
-    return false;
+    if (plcSerialMutex != nullptr && lockHeld) {
+      xSemaphoreGive(plcSerialMutex);
+    }
+
+    if (success) {
+      Serial.println("[PLC] connect success");
+    } else {
+      Serial.println("[PLC] connect failed");
+    }
+    return success;
   }
 
   bool autoConnect() {
@@ -271,7 +304,7 @@ public:
     Serial.println("[PLC] disconnectFromPLC() called");
   }
   
-  String sendCommand(String command, int timeout = COMMAND_TIMEOUT) {
+  String sendCommandInternal(String command, int timeout = COMMAND_TIMEOUT) {
     if (!plcConnected && command != "*IDN?") {
       return "ERROR: PLC not connected";
     }
@@ -332,6 +365,21 @@ public:
     lastPlcResponse = response;
     trackQueryHealth(command, response);
     return response;
+  }
+
+  String sendCommand(String command, int timeout = COMMAND_TIMEOUT) {
+    bool lockHeld = false;
+    if (plcSerialMutex != nullptr) {
+      lockHeld = (xSemaphoreTake(plcSerialMutex, portMAX_DELAY) == pdTRUE);
+    }
+
+    String result = sendCommandInternal(command, timeout);
+
+    if (plcSerialMutex != nullptr && lockHeld) {
+      xSemaphoreGive(plcSerialMutex);
+    }
+
+    return result;
   }
 
   String readMultiLineResponse(String command, int timeout) {
@@ -629,6 +677,19 @@ void setup() {
   Serial.println("UDP listener active on port " + String(UDP_BROADCAST_PORT));
 
   server.begin();
+
+  if (plcSnapshotMutex == nullptr) {
+    plcSnapshotMutex = xSemaphoreCreateMutex();
+  }
+  if (plcSerialMutex == nullptr) {
+    plcSerialMutex = xSemaphoreCreateMutex();
+  }
+
+  if (plcSnapshotMutex != nullptr) {
+    xTaskCreatePinnedToCore(plcPollTask, "plcPollTask", 8192, nullptr, 2, &plcPollTaskHandle, 1);
+    Serial.println("[PLC] background polling task started");
+  }
+
   plcStartupWaitingForClient = false;
   plcStartupRetryActive = true;
   plcStartupRetryDeadline = millis() + PLC_STARTUP_RETRY_WINDOW;
@@ -853,37 +914,53 @@ void parseListDataToModuleNames(const String& listData, std::vector<String>& mod
   }
 }
 
+void plcPollTask(void* parameter) {
+  const TickType_t pollDelay = pdMS_TO_TICKS(250);
+
+  for (;;) {
+    if (plc.isConnected()) {
+      String listData = plc.sendCommand("LIST", 5000);
+      if (listData.length() > 0 && !listData.startsWith("ERROR")) {
+        std::vector<String> moduleNames;
+        parseListDataToModuleNames(listData, moduleNames);
+
+        String valuesData = plc.sendCommand("?", 5000);
+        if (valuesData.length() > 0 && !valuesData.startsWith("ERROR")) {
+          if (plcSnapshotMutex != nullptr) {
+            xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+            plcSnapshot.valid = true;
+            plcSnapshot.sequence += 1;
+            plcSnapshot.updatedAtMs = millis();
+            plcSnapshot.listData = listData;
+            plcSnapshot.valuesData = valuesData;
+            plcSnapshot.moduleNames = moduleNames;
+            cachedPlcListData = listData;
+            cachedPlcValuesData = valuesData;
+            cachedModuleNames = moduleNames;
+            moduleConfigCached = true;
+            plcDataCacheValid = true;
+            xSemaphoreGive(plcSnapshotMutex);
+          }
+        }
+      }
+    }
+
+    vTaskDelay(pollDelay);
+  }
+}
+
 void refreshPLCDataCache() {
-  if (!plc.isConnected()) {
-    plcDataCacheValid = false;
+  if (plcSnapshotMutex == nullptr || plcPollTaskHandle == nullptr) {
     return;
   }
 
-  unsigned long now = millis();
-  if (now - lastPlcDataRefresh < PLC_DATA_CACHE_INTERVAL) {
-    return;
+  if (plcSnapshot.valid) {
+    cachedPlcListData = plcSnapshot.listData;
+    cachedPlcValuesData = plcSnapshot.valuesData;
+    cachedModuleNames = plcSnapshot.moduleNames;
+    moduleConfigCached = true;
+    plcDataCacheValid = true;
   }
-  lastPlcDataRefresh = now;
-
-  String listData = plc.sendCommand("LIST", 5000);
-  if (listData.startsWith("ERROR") || listData.length() == 0) {
-    Serial.println("[CACHE] Failed to refresh PLC list cache");
-    return;
-  }
-
-  cachedPlcListData = listData;
-  parseListDataToModuleNames(listData, cachedModuleNames);
-  moduleConfigCached = true;
-
-  String valuesData = plc.sendCommand("?", 5000);
-  if (valuesData.startsWith("ERROR") || valuesData.length() == 0) {
-    Serial.println("[CACHE] Failed to refresh PLC value cache");
-    return;
-  }
-
-  cachedPlcValuesData = valuesData;
-  plcDataCacheValid = true;
-  Serial.println("[CACHE] PLC snapshot refreshed");
 }
 
 void parseCsvLine(const String& line, std::vector<String>& fields) {
@@ -2008,21 +2085,30 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
 
-  // Get current PLC data from the cached background snapshot.
+  // Get current PLC data from the background snapshot.
   server.on("/api/plc/data", HTTP_GET, []() {
    Serial.println("[WEB] /api/plc/data requested");
     DynamicJsonDocument response(4096);
 
-    response["success"] = plcDataCacheValid;
+    PlcSnapshot snapshot;
+    if (plcSnapshotMutex != nullptr) {
+      xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+      snapshot = plcSnapshot;
+      xSemaphoreGive(plcSnapshotMutex);
+    }
+
+    response["success"] = snapshot.valid;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
+    response["sequence"] = snapshot.sequence;
+    response["age_ms"] = snapshot.valid ? (millis() - snapshot.updatedAtMs) : -1;
 
-    if (plcDataCacheValid && cachedPlcValuesData.length() > 0) {
-      response["message"] = "PLC data retrieved from cache";
-      response["raw"] = cachedPlcValuesData;
+    if (snapshot.valid) {
+      response["message"] = "PLC data retrieved from background cache";
+      response["raw"] = snapshot.valuesData;
 
       JsonArray lines = response.createNestedArray("lines");
-      String tempResponse = cachedPlcValuesData;
+      String tempResponse = snapshot.valuesData;
       int startPos = 0;
       int endPos = 0;
 
@@ -2057,7 +2143,14 @@ void setupAPIEndpoints() {
   server.on("/api/list", HTTP_GET, []() {
     Serial.println("[WEB] /api/list requested");
 
-    String listData = cachedPlcListData;
+    String listData = "";
+    if (plcSnapshotMutex != nullptr) {
+      xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+      if (plcSnapshot.valid) {
+        listData = plcSnapshot.listData;
+      }
+      xSemaphoreGive(plcSnapshotMutex);
+    }
 
     if (simulatorActive) {
       listData = handleVirtualCommand("LIST");
@@ -2071,8 +2164,9 @@ void setupAPIEndpoints() {
     DynamicJsonDocument doc(4096);
     JsonArray modules = doc.to<JsonArray>();
 
-    parseListDataToModuleNames(listData, cachedModuleNames);
-    for (const String& moduleName : cachedModuleNames) {
+    std::vector<String> moduleNames;
+    parseListDataToModuleNames(listData, moduleNames);
+    for (const String& moduleName : moduleNames) {
       modules.add(moduleName);
     }
 
@@ -2086,11 +2180,20 @@ void setupAPIEndpoints() {
     Serial.println("[WEB] /api/data requested");
     DynamicJsonDocument response(8192);
 
-    response["success"] = plcDataCacheValid;
+    PlcSnapshot snapshot;
+    if (plcSnapshotMutex != nullptr) {
+      xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+      snapshot = plcSnapshot;
+      xSemaphoreGive(plcSnapshotMutex);
+    }
+
+    response["success"] = snapshot.valid;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
+    response["sequence"] = snapshot.sequence;
+    response["age_ms"] = snapshot.valid ? (millis() - snapshot.updatedAtMs) : -1;
 
-    if (!plcDataCacheValid || cachedPlcValuesData.length() == 0) {
+    if (!snapshot.valid) {
       response["message"] = "PLC data cache not ready";
       String responseStr;
       serializeJson(response, responseStr);
@@ -2098,12 +2201,8 @@ void setupAPIEndpoints() {
       return;
     }
 
-    std::vector<String> moduleNames = cachedModuleNames;
-    if (moduleNames.empty() && cachedPlcListData.length() > 0) {
-      parseListDataToModuleNames(cachedPlcListData, moduleNames);
-    }
-
-    String valuesData = cachedPlcValuesData;
+    std::vector<String> moduleNames = snapshot.moduleNames;
+    String valuesData = snapshot.valuesData;
     response["message"] = "PLC data parsed successfully";
     response["timestamp"] = "";
 
@@ -3225,7 +3324,7 @@ void loop() {
     }
   }
   
-  refreshPLCDataCache();
+  // PLC background task handles refreshes; HTTP endpoints use the cached snapshot only.
 
   // PLC heartbeat and monitoring
   // plc.heartbeat();
