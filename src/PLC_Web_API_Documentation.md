@@ -106,6 +106,10 @@ curl http://<PLC_IP>/api/plc/data
 Returns:
 - `raw`: raw PLC response string exactly as returned by the PLC
 - `lines`: the same response split into individual lines
+- `sequence`: counter of the background poll, +1 for every new PLC reading
+- `age_ms`: age of the delivered reading in ms (-1 = no reading yet)
+
+The data come from a background task that polls the PLC (`?`) at a fixed period (default 100 ms, see `/api/plc/timing`), so the request itself never waits for the UART.
 
 This is the low-level PLC payload before parsing. It usually contains a timestamp/header line followed by one line per module, with tab-separated values for each channel. Each line represents a module with up to 8 values each. Values can be float or integer.
 
@@ -204,3 +208,69 @@ curl "http://SVM-PLC.local/api/set?module=8&channel=3&value=1"
 ```
 
 Use `/api/data` for readable structured values and `/api/set` for writes. Use `/api/status` to confirm connectivity before acting.
+
+## HTTP keep-alive (persistent connections)
+
+The web server keeps TCP connections open (HTTP/1.1 keep-alive):
+- Responses carry `Connection: keep-alive` and `Keep-Alive: timeout=30`.
+- Idle connections are closed after 30 s; up to 6 connections are held at once (least recently used idle one is closed when a 7th arrives).
+- Send `Connection: close` to get the old behaviour for a single request.
+- File/firmware uploads (multipart) and `/api/restart` always close the connection.
+
+Reuse the connection from clients, e.g. in Python:
+
+```python
+import requests
+s = requests.Session()          # keeps the TCP connection open
+for _ in range(100):
+    r = s.get("http://<PLC_IP>/api/plc/data", timeout=5)
+```
+
+## Poll timing and rate test
+
+```bash
+curl http://<PLC_IP>/api/plc/timing                    # statistics + settings
+curl "http://<PLC_IP>/api/plc/timing?test=50"          # rate test: 50 '?' queries, 5 ms apart
+curl "http://<PLC_IP>/api/plc/timing?test=50&gap_ms=20" # same with 20 ms pause between the queries
+curl "http://<PLC_IP>/api/plc/timing?interval_ms=100"  # set the poll period (saved, 0 = as fast as possible)
+curl "http://<PLC_IP>/api/plc/timing?reset=1"          # reset the statistics
+```
+
+How the background poll works:
+- Modules do not change while the PLC is powered (no hot swap), so `LIST` is read once after each (re)connect to the PLC. Every poll cycle only sends `?`.
+- A `LIST`/`?` reply ends as soon as the `>` prompt line arrives. If no prompt comes, the reply ends after `idle_ms` (default 50) of UART silence.
+- `?` is sent every `interval_ms` (fixed schedule). If one query takes longer than the period, the next one follows after a 5 ms pause (`min_gap_ms`) so that `/api/set` and `/api/command` still get the UART.
+
+Settings (query parameters, stored in flash, namespace `plc`):
+- `interval_ms` 0..10000: poll period, default 100
+- `idle_ms` 5..500: fallback end of a reply without prompt, default 50
+
+`poll` object (since boot or the last reset / settings change):
+- `polls`, `errors`, `lists`: counts
+- `modules` (from LIST), `value_lines` (lines in the last `?` reply), `bytes` (length of the last reply)
+- `uart_ms`: pure transfer time of `bytes` at the UART baud rate (lower limit for a query)
+- `query_last_ms` / `query_min_ms` / `query_avg_ms` / `query_max_ms`: duration of one `?` query (send until prompt)
+- `list_last_ms`: duration of the last LIST
+- `update_last_ms` / `update_min_ms` / `update_avg_ms` / `update_max_ms` / `update_hz`: real interval between two new readings (`sequence` steps)
+- `prompt_ends` / `idle_ends`: how the replies were ended (idle ends cost `idle_ms` each)
+- `first_byte_avg_ms` / `first_byte_max_ms`: command sent until the first reply byte (reaction time of the PLC)
+- `transfer_avg_ms` / `transfer_max_ms`: first byte until the end of the reply
+
+`test=N` (1..100) runs N `?` queries with a pause of `gap_ms` (default 5, 1..1000) and adds a `test` object:
+- `query_min_ms` / `query_avg_ms` / `query_max_ms`, `first_byte_*`, `transfer_*`, `modules`, `value_lines`, `bytes`, `uart_ms`, `prompt_ends`
+- `max_rate_hz`: achievable poll rate (average query + `gap_ms`)
+- `idle_sample`: the first reply that ended without `>` prompt (for diagnosis)
+- `recommended_interval_ms`: period that also covers the slowest query, rounded up to 10 ms
+
+The query time grows with the number of modules (more bytes at 115200 baud, about 0.087 ms per character, plus the PLC's own processing time). Run the test with each hardware set-up and set `interval_ms` to the recommended value or higher. The test blocks the web server for N x query time; stop other clients (TestBench, browser) first.
+
+Example:
+
+```json
+{"success":true,"connected":true,
+ "settings":{"interval_ms":100,"idle_ms":50,"min_gap_ms":5,"uart_baud":115200},
+ "poll":{"polls":1200,"errors":0,"modules":8,"value_lines":8,"bytes":310,"uart_ms":26,
+         "query_avg_ms":38.5,"query_max_ms":44,"update_avg_ms":100.0,"update_hz":10.0,"prompt_ends":1200,"idle_ends":0},
+ "test":{"queries":50,"ok":50,"query_avg_ms":38.2,"query_max_ms":43.9,"max_rate_hz":23.1,"recommended_interval_ms":50}}
+```
+(values are an illustration, not a measurement)

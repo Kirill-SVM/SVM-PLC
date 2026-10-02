@@ -1,0 +1,7 @@
+{
+  "name": "WebServer",
+  "version": "2.0.17-keepalive",
+  "description": "arduino-esp32 2.0.17 WebServer, patched for HTTP keep-alive (persistent connections, multiple simultaneous clients). Overrides the framework WebServer library.",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}

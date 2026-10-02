@@ -68,6 +68,7 @@ constexpr eth_clock_mode_t ETH_CLK_MODE_CFG = ETH_CLOCK_GPIO0_IN;
 // Communication settings
 #define COMMAND_TIMEOUT 100
 #define MAX_RESPONSE_LENGTH 1024
+#define MAX_MULTILINE_RESPONSE_LENGTH 8192   // LIST / ? with many modules
 #define HEARTBEAT_INTERVAL 30000
 
 WebServer server(80);
@@ -93,6 +94,40 @@ SemaphoreHandle_t plcSnapshotMutex = nullptr;
 SemaphoreHandle_t plcSerialMutex = nullptr;
 PlcSnapshot plcSnapshot;
 TaskHandle_t plcPollTaskHandle = nullptr;
+
+// Background poll settings (Preferences namespace "plc", see /api/plc/timing)
+#define PLC_POLL_INTERVAL_DEFAULT_MS 95   // default poll period (10 Hz clients always get fresh data)
+uint32_t plcPollIntervalMs = PLC_POLL_INTERVAL_DEFAULT_MS;     // target period of the '?' poll; 0 = as fast as possible
+uint32_t plcIdleEndMs = 50;           // fallback end of a LIST/? reply when no '>' prompt arrives
+const uint32_t PLC_POLL_MIN_GAP_MS = 5;   // pause between polls so web requests get the UART
+
+// Poll statistics, protected by plcSnapshotMutex
+struct PlcPollStats {
+  uint32_t sinceMs = 0;
+  uint32_t polls = 0;
+  uint32_t errors = 0;
+  uint32_t lists = 0;
+  uint32_t lastQueryMs = 0;
+  uint32_t minQueryMs = 0;
+  uint32_t maxQueryMs = 0;
+  uint64_t sumQueryMs = 0;
+  uint32_t lastListMs = 0;
+  uint32_t lastIntervalMs = 0;
+  uint32_t minIntervalMs = 0;
+  uint32_t maxIntervalMs = 0;
+  uint64_t sumIntervalMs = 0;
+  uint32_t intervals = 0;
+  uint32_t lastBytes = 0;
+  uint16_t valueLines = 0;
+  uint16_t modules = 0;
+  uint32_t promptEnds = 0;
+  uint32_t idleEnds = 0;
+  float sumFirstByteMs = 0;
+  float maxFirstByteMs = 0;
+  float sumTransferMs = 0;
+  float maxTransferMs = 0;
+};
+PlcPollStats plcPollStats;
 
 std::vector<String> cachedModuleNames;
 String cachedPlcListData = "";
@@ -126,6 +161,9 @@ void updateAccessPointSsid();
 void maintainAccessPoint();
 bool extractPlcSerialFromIdn(const String& response);
 void plcPollTask(void* parameter);
+void loadPlcPollConfig();
+void savePlcPollConfig();
+uint16_t countPlcValueLines(const String& data);
 
 constexpr uint16_t UDP_BROADCAST_PORT = 30718;
 const uint8_t UDP_BROADCAST_REQUEST[4] = {0x00, 0x00, 0x00, 0xF6};
@@ -367,13 +405,26 @@ public:
     return response;
   }
 
-  String sendCommand(String command, int timeout = COMMAND_TIMEOUT) {
+  // Timing of one LIST / ? reply. Copied while the UART lock is still held,
+  // so another task's command cannot overwrite it before the caller reads it.
+  struct ReplyInfo {
+    bool endedByPrompt = false;
+    float firstByteMs = 0;
+    float transferMs = 0;
+  };
+
+  String sendCommand(String command, int timeout = COMMAND_TIMEOUT, ReplyInfo* info = nullptr) {
     bool lockHeld = false;
     if (plcSerialMutex != nullptr) {
       lockHeld = (xSemaphoreTake(plcSerialMutex, portMAX_DELAY) == pdTRUE);
     }
 
     String result = sendCommandInternal(command, timeout);
+    if (info != nullptr) {
+      info->endedByPrompt = lastReplyEndedByPrompt;
+      info->firstByteMs = lastReplyFirstByteMs;
+      info->transferMs = lastReplyTransferMs;
+    }
 
     if (plcSerialMutex != nullptr && lockHeld) {
       xSemaphoreGive(plcSerialMutex);
@@ -382,43 +433,66 @@ public:
     return result;
   }
 
+  // LIST / ? replies end with a line that only holds the '>' prompt.
+  // The read stops as soon as that prompt arrives; the UART idle time
+  // (plcIdleEndMs) is only a fallback when no prompt is seen.
+  static bool endsWithPrompt(const String& s) {
+    int i = (int)s.length() - 1;
+    while (i >= 0 && (s[i] == '\r' || s[i] == '\n' || s[i] == ' ' || s[i] == '\t')) i--;
+    if (i < 1 || s[i] != '>') return false;
+    int j = i - 1;
+    while (j >= 0 && (s[j] == ' ' || s[j] == '\t')) j--;
+    if (j < 0 || (s[j] != '\n' && s[j] != '\r')) return false;
+    // a lone leftover prompt is not a reply: data must precede the prompt line
+    while (j >= 0 && isspace((unsigned char)s[j])) j--;
+    return j >= 0;
+  }
+
+  bool lastReplyEndedByPrompt = false;
+  float lastReplyFirstByteMs = 0;    // command sent -> first reply byte (PLC reaction time)
+  float lastReplyTransferMs = 0;     // first byte -> end of reply
+
   String readMultiLineResponse(String command, int timeout) {
-    // Collect everything the PLC emits for the full timeout period.
-    // Multi-line responses (LIST / ?) are stream-based, so a fixed read
-    // window is more reliable than waiting for a single '>' character.
-    String response = "";
+    String response;
+    response.reserve(1024);
     unsigned long startTime = millis();
     unsigned long lastDataTime = startTime;
     bool receivedData = false;
+    lastReplyEndedByPrompt = false;
+    lastReplyFirstByteMs = 0;
+    lastReplyTransferMs = 0;
+    uint32_t startUs = micros();
+    uint32_t firstUs = 0;
 
-    while (millis() - startTime < timeout) {
-      if (plcSerial.available()) {
-        char c = plcSerial.read();
-        response += c;
+    while (millis() - startTime < (unsigned long)timeout) {
+      int avail = plcSerial.available();
+      if (avail > 0) {
+        if (!receivedData) {
+          firstUs = micros();
+          lastReplyFirstByteMs = (firstUs - startUs) / 1000.0f;
+        }
+        while (avail-- > 0) {
+          response += (char)plcSerial.read();
+        }
         receivedData = true;
         lastDataTime = millis();
-
-        // Prevent buffer overflow
-        if (response.length() > MAX_RESPONSE_LENGTH) {
+        if (response.length() > MAX_MULTILINE_RESPONSE_LENGTH) {
+          break;
+        }
+        if (endsWithPrompt(response)) {
+          lastReplyEndedByPrompt = true;
           break;
         }
       } else {
-        // If we already received data and the UART has been idle for a
-        // short while, the PLC is done sending this response.
-        if (receivedData && millis() - lastDataTime > 50) {
+        if (receivedData && millis() - lastDataTime > plcIdleEndMs) {
           break;
         }
         delay(1);
       }
     }
 
-    // Catch any trailing bytes that arrived during the idle window.
-    unsigned long endTime = millis();
-    while (millis() - endTime < 100 && plcSerial.available()) {
-      response += (char)plcSerial.read();
-      if (response.length() > MAX_RESPONSE_LENGTH) {
-        break;
-      }
+    if (receivedData) {
+      lastReplyTransferMs = (micros() - firstUs) / 1000.0f;
     }
 
     response.trim();
@@ -432,8 +506,7 @@ public:
     }
 
     lastPlcResponse = response;
-    trackQueryHealth(command, response);
-    return response;
+    return response;   // health tracking is done by sendCommandInternal
   }
   
   void setPlcClock() {
@@ -685,6 +758,7 @@ void setup() {
     plcSerialMutex = xSemaphoreCreateMutex();
   }
 
+  loadPlcPollConfig();
   if (plcSnapshotMutex != nullptr) {
     xTaskCreatePinnedToCore(plcPollTask, "plcPollTask", 8192, nullptr, 2, &plcPollTaskHandle, 1);
     Serial.println("[PLC] background polling task started");
@@ -914,38 +988,168 @@ void parseListDataToModuleNames(const String& listData, std::vector<String>& mod
   }
 }
 
+// Number of value lines in a '?' reply (header '<...' and '>' prompt excluded).
+uint16_t countPlcValueLines(const String& data) {
+  uint16_t count = 0;
+  int start = 0;
+  int len = data.length();
+  while (start < len) {
+    int end = data.indexOf('\n', start);
+    if (end < 0) end = len;
+    int a = start;
+    int b = end;
+    while (a < b && isspace((unsigned char)data[a])) a++;
+    while (b > a && isspace((unsigned char)data[b - 1])) b--;
+    if (b > a && data[a] != '<' && !(b - a == 1 && data[a] == '>')) {
+      count++;
+    }
+    start = end + 1;
+  }
+  return count;
+}
+
+void loadPlcPollConfig() {
+  preferences.begin("plc", false);
+  plcPollIntervalMs = preferences.getUInt("poll_ms", PLC_POLL_INTERVAL_DEFAULT_MS);
+  plcIdleEndMs = preferences.getUInt("idle_ms", 50);
+  preferences.end();
+}
+
+void savePlcPollConfig() {
+  preferences.begin("plc", false);
+  preferences.putUInt("poll_ms", plcPollIntervalMs);
+  preferences.putUInt("idle_ms", plcIdleEndMs);
+  preferences.end();
+}
+
+// Background poll: modules do not change while the PLC is powered (no hot swap),
+// so LIST is read once after each (re)connect; afterwards only '?' is sent at a
+// fixed period of plcPollIntervalMs (0 = back to back with PLC_POLL_MIN_GAP_MS pause).
 void plcPollTask(void* parameter) {
-  const TickType_t pollDelay = pdMS_TO_TICKS(250);
+  bool wasConnected = false;
+  bool needList = true;
+  bool listChanged = false;
+  uint32_t lastUpdateAt = 0;
+  String listData;
+  std::vector<String> moduleNames;
+  TickType_t lastWake = xTaskGetTickCount();
 
   for (;;) {
-    if (plc.isConnected()) {
-      String listData = plc.sendCommand("LIST", 5000);
-      if (listData.length() > 0 && !listData.startsWith("ERROR")) {
-        std::vector<String> moduleNames;
-        parseListDataToModuleNames(listData, moduleNames);
+    if (!plc.isConnected()) {
+      wasConnected = false;
+      needList = true;
+      lastUpdateAt = 0;
+      vTaskDelay(pdMS_TO_TICKS(100));
+      lastWake = xTaskGetTickCount();
+      continue;
+    }
+    if (!wasConnected) {
+      wasConnected = true;
+      needList = true;
+    }
 
-        String valuesData = plc.sendCommand("?", 5000);
-        if (valuesData.length() > 0 && !valuesData.startsWith("ERROR")) {
-          if (plcSnapshotMutex != nullptr) {
-            xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
-            plcSnapshot.valid = true;
-            plcSnapshot.sequence += 1;
-            plcSnapshot.updatedAtMs = millis();
-            plcSnapshot.listData = listData;
-            plcSnapshot.valuesData = valuesData;
-            plcSnapshot.moduleNames = moduleNames;
-            cachedPlcListData = listData;
-            cachedPlcValuesData = valuesData;
-            cachedModuleNames = moduleNames;
-            moduleConfigCached = true;
-            plcDataCacheValid = true;
-            xSemaphoreGive(plcSnapshotMutex);
-          }
+    if (needList) {
+      uint32_t t0 = millis();
+      String newList = plc.sendCommand("LIST", 5000);
+      uint32_t dt = millis() - t0;
+      if (newList.length() > 0 && !newList.startsWith("ERROR")) {
+        std::vector<String> names;
+        parseListDataToModuleNames(newList, names);
+        listChanged = listChanged || (newList != listData);
+        listData = newList;
+        moduleNames = names;
+        needList = false;
+        if (plcSnapshotMutex != nullptr) {
+          xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+          plcPollStats.lists++;
+          plcPollStats.lastListMs = dt;
+          plcPollStats.modules = names.size();
+          xSemaphoreGive(plcSnapshotMutex);
         }
+      } else {
+        if (plcSnapshotMutex != nullptr) {
+          xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+          plcPollStats.errors++;
+          xSemaphoreGive(plcSnapshotMutex);
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+        lastWake = xTaskGetTickCount();
+        continue;
       }
     }
 
-    vTaskDelay(pollDelay);
+    uint32_t t0 = millis();
+    PLCController::ReplyInfo info;
+    String valuesData = plc.sendCommand("?", 5000, &info);
+    uint32_t dt = millis() - t0;
+    bool byPrompt = info.endedByPrompt;
+    bool ok = valuesData.length() > 0 && !valuesData.startsWith("ERROR");
+    uint16_t lines = ok ? countPlcValueLines(valuesData) : 0;
+
+    if (plcSnapshotMutex != nullptr) {
+      xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+      PlcPollStats& st = plcPollStats;
+      if (ok) {
+        uint32_t now = millis();
+        plcSnapshot.valid = true;
+        plcSnapshot.sequence += 1;
+        plcSnapshot.updatedAtMs = now;
+        plcSnapshot.valuesData = valuesData;
+        cachedPlcValuesData = valuesData;
+        if (listChanged || plcSnapshot.listData.length() == 0) {
+          plcSnapshot.listData = listData;
+          plcSnapshot.moduleNames = moduleNames;
+          cachedPlcListData = listData;
+          cachedModuleNames = moduleNames;
+          listChanged = false;
+        }
+        moduleConfigCached = true;
+        plcDataCacheValid = true;
+
+        st.polls++;
+        st.lastQueryMs = dt;
+        if (st.polls == 1 || dt < st.minQueryMs) st.minQueryMs = dt;
+        if (dt > st.maxQueryMs) st.maxQueryMs = dt;
+        st.sumQueryMs += dt;
+        st.lastBytes = valuesData.length();
+        st.valueLines = lines;
+        if (byPrompt) st.promptEnds++; else st.idleEnds++;
+        st.sumFirstByteMs += info.firstByteMs;
+        if (info.firstByteMs > st.maxFirstByteMs) st.maxFirstByteMs = info.firstByteMs;
+        st.sumTransferMs += info.transferMs;
+        if (info.transferMs > st.maxTransferMs) st.maxTransferMs = info.transferMs;
+        if (lastUpdateAt != 0) {
+          uint32_t iv = now - lastUpdateAt;
+          st.lastIntervalMs = iv;
+          if (st.intervals == 0 || iv < st.minIntervalMs) st.minIntervalMs = iv;
+          if (iv > st.maxIntervalMs) st.maxIntervalMs = iv;
+          st.sumIntervalMs += iv;
+          st.intervals++;
+        }
+        lastUpdateAt = now;
+      } else {
+        st.errors++;
+      }
+      xSemaphoreGive(plcSnapshotMutex);
+    }
+
+    // pacing: fixed period, but always a short pause for web requests
+    TickType_t gap = pdMS_TO_TICKS(PLC_POLL_MIN_GAP_MS);
+    if (gap == 0) gap = 1;
+    if (plcPollIntervalMs == 0) {
+      vTaskDelay(gap);
+      lastWake = xTaskGetTickCount();
+    } else {
+      TickType_t period = pdMS_TO_TICKS(plcPollIntervalMs);
+      if (period == 0) period = 1;
+      TickType_t elapsed = xTaskGetTickCount() - lastWake;
+      if (elapsed + gap >= period) {
+        vTaskDelay(gap);                 // overrun: poll again right after the pause
+        lastWake = xTaskGetTickCount();
+      } else {
+        vTaskDelayUntil(&lastWake, period);
+      }
+    }
   }
 }
 
@@ -1580,6 +1784,13 @@ void setupOTA() {
 void setupWebServer() {
   // CORS headers for all responses
   server.enableCORS(true);
+
+  // HTTP keep-alive (patched WebServer in lib/WebServer):
+  // connections stay open after a response instead of being closed.
+  // Pool size: WEBSERVER_MAX_CLIENTS (default 6, override via build_flags).
+  server.enableKeepAlive(true);
+  server.setKeepAliveTimeout(30000);   // close idle connections after 30 s
+  server.setKeepAliveMaxRequests(0);   // 0 = unlimited requests per connection
   
   // Serve main HTML interface
   server.on("/", HTTP_GET, []() {
@@ -2073,7 +2284,7 @@ void setupAPIEndpoints() {
   
   // Get status
   server.on("/api/status", HTTP_GET, []() {
-   Serial.println("[WEB] /api/status requested");
+    // Serial.println("[WEB] /api/status requested");   // per-request print costs time
     DynamicJsonDocument response(1024);
     
     response["success"] = true;
@@ -2087,15 +2298,23 @@ void setupAPIEndpoints() {
 
   // Get current PLC data from the background snapshot.
   server.on("/api/plc/data", HTTP_GET, []() {
-   Serial.println("[WEB] /api/plc/data requested");
-    DynamicJsonDocument response(4096);
-
+    // Serial.println("[WEB] /api/plc/data requested");   // per-request print costs time
     PlcSnapshot snapshot;
     if (plcSnapshotMutex != nullptr) {
       xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
-      snapshot = plcSnapshot;
+      snapshot.valid = plcSnapshot.valid;
+      snapshot.sequence = plcSnapshot.sequence;
+      snapshot.updatedAtMs = plcSnapshot.updatedAtMs;
+      snapshot.valuesData = plcSnapshot.valuesData;   // LIST / module names not needed here
       xSemaphoreGive(plcSnapshotMutex);
     }
+
+    // raw + lines are both copied into the document: size it from the data
+    size_t lineCount = 1;
+    for (size_t i = 0; i < snapshot.valuesData.length(); i++) {
+      if (snapshot.valuesData[i] == '\n') lineCount++;
+    }
+    DynamicJsonDocument response(768 + snapshot.valuesData.length() * 2 + lineCount * 24);
 
     response["success"] = snapshot.valid;
     response["connected"] = plc.isConnected();
@@ -2139,9 +2358,153 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
 
+  // Poll timing: statistics, settings and a rate test.
+  //   /api/plc/timing                      statistics + settings
+  //   /api/plc/timing?test=50&gap_ms=5     50 '?' queries with gap_ms pause (stop other clients first)
+  //   /api/plc/timing?interval_ms=100      set poll period (0 = as fast as possible), saved
+  //   /api/plc/timing?idle_ms=50&reset=1
+  server.on("/api/plc/timing", HTTP_ANY, []() {
+    bool changed = false;
+    if (server.hasArg("interval_ms")) {
+      plcPollIntervalMs = constrain(server.arg("interval_ms").toInt(), 0L, 10000L);
+      changed = true;
+    }
+    if (server.hasArg("idle_ms")) {
+      plcIdleEndMs = constrain(server.arg("idle_ms").toInt(), 5L, 500L);
+      changed = true;
+    }
+    if (changed) {
+      savePlcPollConfig();
+    }
+    if (changed || server.hasArg("reset")) {
+      if (plcSnapshotMutex != nullptr) {
+        xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+        uint16_t modules = plcPollStats.modules;
+        plcPollStats = PlcPollStats();
+        plcPollStats.modules = modules;
+        plcPollStats.sinceMs = millis();
+        xSemaphoreGive(plcSnapshotMutex);
+      }
+    }
+
+    DynamicJsonDocument response(3072);
+    response["success"] = true;
+    response["connected"] = plc.isConnected();
+    JsonObject settings = response.createNestedObject("settings");
+    settings["interval_ms"] = plcPollIntervalMs;
+    settings["idle_ms"] = plcIdleEndMs;
+    settings["min_gap_ms"] = PLC_POLL_MIN_GAP_MS;
+    settings["uart_baud"] = PLC_BAUD_RATE;
+
+    PlcPollStats st;
+    if (plcSnapshotMutex != nullptr) {
+      xSemaphoreTake(plcSnapshotMutex, portMAX_DELAY);
+      st = plcPollStats;
+      xSemaphoreGive(plcSnapshotMutex);
+    }
+    JsonObject poll = response.createNestedObject("poll");
+    poll["since_s"] = (millis() - st.sinceMs) / 1000;
+    poll["polls"] = st.polls;
+    poll["errors"] = st.errors;
+    poll["lists"] = st.lists;
+    poll["modules"] = st.modules;
+    poll["value_lines"] = st.valueLines;
+    poll["bytes"] = st.lastBytes;
+    poll["uart_ms"] = st.lastBytes * 10000UL / PLC_BAUD_RATE;
+    poll["query_last_ms"] = st.lastQueryMs;
+    poll["query_min_ms"] = st.minQueryMs;
+    poll["query_avg_ms"] = st.polls ? (float)st.sumQueryMs / st.polls : 0.0f;
+    poll["query_max_ms"] = st.maxQueryMs;
+    poll["list_last_ms"] = st.lastListMs;
+    poll["update_last_ms"] = st.lastIntervalMs;
+    poll["update_min_ms"] = st.minIntervalMs;
+    poll["update_avg_ms"] = st.intervals ? (float)st.sumIntervalMs / st.intervals : 0.0f;
+    poll["update_max_ms"] = st.maxIntervalMs;
+    poll["update_hz"] = (st.intervals && st.sumIntervalMs) ? 1000.0f * st.intervals / st.sumIntervalMs : 0.0f;
+    poll["prompt_ends"] = st.promptEnds;
+    poll["idle_ends"] = st.idleEnds;
+    poll["first_byte_avg_ms"] = st.polls ? st.sumFirstByteMs / st.polls : 0.0f;
+    poll["first_byte_max_ms"] = st.maxFirstByteMs;
+    poll["transfer_avg_ms"] = st.polls ? st.sumTransferMs / st.polls : 0.0f;
+    poll["transfer_max_ms"] = st.maxTransferMs;
+
+    int n = server.hasArg("test") ? constrain(server.arg("test").toInt(), 0L, 100L) : 0;
+    int gapMs = server.hasArg("gap_ms") ? constrain(server.arg("gap_ms").toInt(), 1L, 1000L) : (int)PLC_POLL_MIN_GAP_MS;
+    if (n > 0) {
+      JsonObject test = response.createNestedObject("test");
+      if (!plc.isConnected()) {
+        test["error"] = "PLC not connected";
+      } else {
+        uint32_t minUs = 0xFFFFFFFF, maxUs = 0, bytes = 0, prompts = 0, errors = 0, ok = 0;
+        uint64_t sumUs = 0;
+        uint16_t lines = 0;
+        float sumFirst = 0, maxFirst = 0, sumTransfer = 0, maxTransfer = 0;
+        String idleSample;
+        uint32_t t0;
+        for (int i = 0; i < n; i++) {
+          t0 = micros();
+          PLCController::ReplyInfo info;
+          String v = plc.sendCommand("?", 5000, &info);
+          uint32_t us = micros() - t0;
+          if (v.length() == 0 || v.startsWith("ERROR")) {
+            errors++;
+            continue;
+          }
+          ok++;
+          sumUs += us;
+          if (us < minUs) minUs = us;
+          if (us > maxUs) maxUs = us;
+          bytes = v.length();
+          lines = countPlcValueLines(v);
+          sumFirst += info.firstByteMs;
+          if (info.firstByteMs > maxFirst) maxFirst = info.firstByteMs;
+          sumTransfer += info.transferMs;
+          if (info.transferMs > maxTransfer) maxTransfer = info.transferMs;
+          if (info.endedByPrompt) {
+            prompts++;
+          } else if (idleSample.length() == 0) {
+            idleSample = v.substring(0, 300);   // first reply without prompt, for diagnosis
+          }
+          delay(gapMs);
+        }
+        test["queries"] = n;
+        test["gap_ms"] = gapMs;
+        test["ok"] = ok;
+        test["errors"] = errors;
+        test["modules"] = st.modules;
+        test["value_lines"] = lines;
+        test["bytes"] = bytes;
+        test["uart_ms"] = bytes * 10000UL / PLC_BAUD_RATE;
+        test["prompt_ends"] = prompts;
+        if (ok > 0) {
+          float avgMs = sumUs / 1000.0f / ok;
+          test["query_min_ms"] = minUs / 1000.0f;
+          test["query_avg_ms"] = avgMs;
+          test["query_max_ms"] = maxUs / 1000.0f;
+          test["first_byte_avg_ms"] = sumFirst / ok;
+          test["first_byte_max_ms"] = maxFirst;
+          test["transfer_avg_ms"] = sumTransfer / ok;
+          test["transfer_max_ms"] = maxTransfer;
+          test["max_rate_hz"] = 1000.0f / (avgMs + gapMs);
+          // period that also covers the slowest reply, rounded up to 10 ms
+          uint32_t rec = ((maxUs / 1000 + gapMs + 9) / 10) * 10;
+          test["recommended_interval_ms"] = rec;
+          if (prompts < ok) {
+            test["note"] = "some replies ended by UART idle time instead of the '>' prompt";
+            test["idle_sample"] = idleSample;
+          }
+        }
+      }
+    }
+
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
   // Get the PLC module list as a plain JSON array of module names.
   server.on("/api/list", HTTP_GET, []() {
-    Serial.println("[WEB] /api/list requested");
+    // Serial.println("[WEB] /api/list requested");   // per-request print costs time
 
     String listData = "";
     if (plcSnapshotMutex != nullptr) {
@@ -2177,7 +2540,7 @@ void setupAPIEndpoints() {
 
   // Get parsed PLC data: module list from LIST and values from ?
   server.on("/api/data", HTTP_GET, []() {
-    Serial.println("[WEB] /api/data requested");
+    // Serial.println("[WEB] /api/data requested");   // per-request print costs time
     DynamicJsonDocument response(8192);
 
     PlcSnapshot snapshot;
@@ -3016,6 +3379,7 @@ void setupAPIEndpoints() {
     
     String responseStr;
     serializeJson(response, responseStr);
+    server.closeConnectionAfterResponse();
     server.send(200, "application/json", responseStr);
     
     delay(1000);
