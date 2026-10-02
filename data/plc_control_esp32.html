@@ -10,7 +10,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SVM PLC Control Interface</title>
     <script>
-        const WEBPLC_VERSION = 'WebPLC V1.0.6';
+        // Version of this web interface: data/version.json, written from version.txt at build time
+        // (scripts/version.py). The firmware version comes from /api/info.
+        let WEBPLC_VERSION = 'WebPLC';
     </script>
     <style>
         /* Uniform line height for all channels */
@@ -2468,7 +2470,7 @@
                         <div class="device-info-details" id="plcInfoHeader">
                             Not connected
                         </div>
-                        <div id="webplcVersion" class="device-version">WebPLC V1.0.1</div>
+                        <div id="webplcVersion" class="device-version">WebPLC</div>
                     </div>
                     <div class="header-minimize-btn">
                         <button id="headerMinimizeBtn" class="minimize-btn" onclick="toggleHeaderMinimize()" title="Minimize header">
@@ -3226,11 +3228,33 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             });
         }
 
-        function initializeHeaderVersion() {
+        async function initializeHeaderVersion() {
             const versionElement = document.getElementById('webplcVersion');
-            if (versionElement) {
-                versionElement.textContent = WEBPLC_VERSION;
+            let webVersion = '';
+            let fwVersion = '';
+            try {
+                const r = await fetch('/version.json', { cache: 'no-store' });
+                if (r.ok) {
+                    webVersion = ((await r.json()).version || '').trim();
+                }
+            } catch (e) { /* page opened without the PLC (file://) */ }
+            try {
+                const r = await fetch('/api/info', { cache: 'no-store' });
+                if (r.ok) {
+                    const info = await r.json();
+                    fwVersion = ((info.esp32_info && info.esp32_info.firmware_version) || '').trim();
+                }
+            } catch (e) { /* not connected */ }
+            WEBPLC_VERSION = 'WebPLC ' + (webVersion || '?');
+            if (!versionElement) {
+                return;
             }
+            const same = webVersion && fwVersion && webVersion === fwVersion;
+            versionElement.textContent = WEBPLC_VERSION + '  ·  FW ' + (fwVersion || '?');
+            versionElement.style.color = same ? '' : '#c0392b';
+            versionElement.title = same ? 'Web interface and firmware ' + fwVersion
+                : 'Web interface (' + (webVersion || '?') + ') and firmware (' + (fwVersion || '?') +
+                  ') differ - upload both: firmware and filesystem (uploadfs)';
         }
 
         // Header minimize/expand functionality

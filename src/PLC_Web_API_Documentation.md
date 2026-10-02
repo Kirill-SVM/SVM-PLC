@@ -109,7 +109,7 @@ Returns:
 - `sequence`: counter of the background poll, +1 for every new PLC reading
 - `age_ms`: age of the delivered reading in ms (-1 = no reading yet)
 
-The data come from a background task that polls the PLC (`?`) at a fixed period (default 100 ms, see `/api/plc/timing`), so the request itself never waits for the UART.
+The data come from a background task that polls the PLC (`?`) at a fixed period (default 95 ms, see `/api/plc/timing`), so the request itself never waits for the UART.
 
 This is the low-level PLC payload before parsing. It usually contains a timestamp/header line followed by one line per module, with tab-separated values for each channel. Each line represents a module with up to 8 values each. Values can be float or integer.
 
@@ -242,7 +242,7 @@ How the background poll works:
 - `?` is sent every `interval_ms` (fixed schedule). If one query takes longer than the period, the next one follows after a 5 ms pause (`min_gap_ms`) so that `/api/set` and `/api/command` still get the UART.
 
 Settings (query parameters, stored in flash, namespace `plc`):
-- `interval_ms` 0..10000: poll period, default 100
+- `interval_ms` 0..10000: poll period, default 95
 - `idle_ms` 5..500: fallback end of a reply without prompt, default 50
 
 `poll` object (since boot or the last reset / settings change):
@@ -274,3 +274,28 @@ Example:
  "test":{"queries":50,"ok":50,"query_avg_ms":38.2,"query_max_ms":43.9,"max_rate_hz":23.1,"recommended_interval_ms":50}}
 ```
 (values are an illustration, not a measurement)
+
+## Network without DHCP server (link-local fallback)
+
+With DHCP enabled (default) the PLC waits 15 s after link up for a DHCP answer. Without answer it takes a link-local address `169.254.x.y / 255.255.0.0` (no gateway), like PCs (Windows APIPA), Lantronix XPort and LXI instruments do:
+
+- The first candidate is derived from the MAC address, so every unit has its own, reproducible address.
+- Before use, the address is checked with 3 ARP requests; if another device answers, the next candidate is taken.
+- While in use, the ARP table is checked every 10 s; if another device with the same address appears, a new address is chosen.
+- After the link goes down and up again (cable, switch), DHCP is tried again.
+- A static address (`/api/lan/config`, `dhcp_enabled: false`) disables the fallback.
+
+To reach the PLC, the PC must be in `169.254.0.0/16` too (Windows adapter set to "obtain an IP address automatically" without DHCP server gets such an address after about a minute), or a DHCP server must run (e.g. the one in SVM TestBench).
+
+`/api/info` → `esp32_info.ip_mode` and `/api/lan/config` → `ip_mode`: `dhcp`, `static`, `link-local` or `waiting`; `/api/lan/config` → `current_ip`; `esp32_info.link_local_conflicts`: number of address conflicts found.
+
+## Versions
+
+One version number for firmware and web interface, kept only in `version.txt` (project root). `scripts/version.py` (PlatformIO `extra_scripts`) passes it to the firmware (`FW_VERSION`) and writes `data/version.json` into the filesystem image.
+
+- `/api/info` → `esp32_info.firmware_version`, `/api/status` → `firmware_version`
+- `/api/info` → `esp32_info.firmware_confirmed`: `false` while a newly uploaded firmware runs on probation.
+  It confirms itself when the network works (link + IP address for 20 s); a crash / reboot before that, or
+  no IP address 120 s after link up, makes the bootloader start the previous firmware again (app rollback).
+- `/version.json` → `{"version": "..."}` (version of the uploaded web interface)
+- The web interface shows `WebPLC <web version> · FW <firmware version>`, in red if they differ (firmware and filesystem are uploaded separately).

@@ -23,9 +23,14 @@
 #include <ArduinoOTA.h>
 #include <Preferences.h>
 #include <Update.h>
+#include "esp_ota_ops.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
+#include "lwip/netif.h"
+#include "lwip/etharp.h"
+#include "lwip/tcpip.h"
+#include "lwip/ip4_addr.h"
 
 // WiFi Configuration - Runtime variables
 String ap_ssid = "PLC-Control";
@@ -64,6 +69,11 @@ constexpr eth_clock_mode_t ETH_CLK_MODE_CFG = ETH_CLOCK_GPIO0_IN;
 #define LED_RED   21 //4  // red LED on esp32-2432s028
 #define LED_GREEN 21 // 16   // green LED on esp32-2432s028
 #define LED_BLUE  21 //17    // blue LED on esp32-2432s028
+
+// Firmware version: set in version.txt, passed in by scripts/version.py (platformio.ini)
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
 
 // Communication settings
 #define COMMAND_TIMEOUT 100
@@ -697,6 +707,61 @@ window.location = '/plc_control_esp32.html';
 </head><body>Loading PLC Control Interface...</body></html>
 )rawliteral";
 
+// ---------------------------------------------------------------------------
+// Firmware rollback after a network update
+//
+// The bootloader of arduino-esp32 2.0.x has app rollback enabled. A new
+// firmware written by /api/firmware/update starts in state PENDING_VERIFY;
+// if it reboots before it is confirmed (crash, watchdog, power loss), the
+// bootloader starts the previous firmware again. The Arduino core confirms
+// every firmware immediately unless verifyRollbackLater() returns true - we
+// confirm only when the network works:
+//   - link up and an IP address (DHCP, static or link-local) for 20 s -> confirmed
+//   - link up but still no IP address after 120 s -> back to the previous firmware
+//   - no link at all: confirmed after 300 s (cannot be checked)
+// ---------------------------------------------------------------------------
+extern "C" bool verifyRollbackLater() {
+  return true;
+}
+
+bool otaPendingVerify = false;
+unsigned long otaNetworkOkSince = 0;
+
+void initOtaRollbackCheck() {
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  esp_ota_img_states_t state;
+  if (running != nullptr && esp_ota_get_state_partition(running, &state) == ESP_OK &&
+      state == ESP_OTA_IMG_PENDING_VERIFY) {
+    otaPendingVerify = true;
+    Serial.println("[OTA] new firmware " FW_VERSION " - confirmed when the network works");
+  }
+}
+
+void maintainOtaRollback() {
+  if (!otaPendingVerify) {
+    return;
+  }
+  unsigned long now = millis();
+  bool link = ethernetActive && ETH.linkUp();
+  bool networkOk = link && (uint32_t)ETH.localIP() != 0;
+  if (!networkOk) {
+    otaNetworkOkSince = 0;
+  } else if (otaNetworkOkSince == 0) {
+    otaNetworkOkSince = now;
+  }
+  if ((networkOk && now - otaNetworkOkSince >= 20000UL) || (!link && now >= 300000UL)) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    otaPendingVerify = false;
+    Serial.println("[OTA] firmware " FW_VERSION " confirmed");
+    return;
+  }
+  if (link && !networkOk && now >= 120000UL) {
+    Serial.println("[OTA] no IP address with the new firmware - returning to the previous firmware");
+    delay(100);
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+  }
+}
+
 void setup() {
   // Initialize UART0 for debug output on WT32-ETH01
 #if defined(ARDUINO_WT32_ETH01)
@@ -707,7 +772,8 @@ void setup() {
   delay(1000);
   
   Serial.println("\n\n======================");
-  Serial.println("SVM PLC Control");
+  Serial.println("SVM PLC Control " FW_VERSION);
+  initOtaRollbackCheck();
   Serial.println("======================");
   
   pinMode(LED_RED, OUTPUT);
@@ -845,6 +911,244 @@ void initializeEthernet() {
 
   if (!ethernetLinkUp) {
     Serial.println("PHY did not establish link.");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Link-local fallback address (Auto-IP like RFC 3927)
+//
+// DHCP enabled but no answer within AUTOIP_DHCP_TIMEOUT_MS after link up:
+// the PLC takes an address 169.254.1.0 - 169.254.254.255 / 255.255.0.0.
+// Uniqueness:
+//  1. the candidate is derived from the MAC address (FNV hash) - every unit
+//     starts with its own, reproducible address;
+//  2. before it is used, it is probed with ARP (AUTOIP_PROBE_COUNT requests);
+//     if any device answers, the next candidate is taken (attempt + 1);
+//  3. while in use, a periodic ARP check detects a device that appears later
+//     with the same address -> a new address is chosen.
+// When the link goes down and up again (cable / switch), DHCP is tried again.
+// lwIP's own AUTOIP is not compiled into arduino-esp32 2.0.x, therefore the
+// ARP calls run in the tcpip thread via tcpip_callback().
+// ---------------------------------------------------------------------------
+#define AUTOIP_DHCP_TIMEOUT_MS 15000UL
+#define AUTOIP_PROBE_COUNT 3
+#define AUTOIP_PROBE_INTERVAL_MS 250UL
+#define AUTOIP_PROBE_WAIT_MS 750UL
+#define AUTOIP_DEFEND_CHECK_MS 10000UL
+#define AUTOIP_MAX_ATTEMPTS 50
+
+enum LanIpMode { LAN_IP_WAITING = 0, LAN_IP_DHCP, LAN_IP_STATIC, LAN_IP_AUTOIP };
+LanIpMode lanIpMode = LAN_IP_WAITING;
+
+enum AutoIpState { AUTOIP_IDLE = 0, AUTOIP_PROBING, AUTOIP_WAIT_REPLIES, AUTOIP_WAIT_CHECK, AUTOIP_WAIT_DEFEND };
+AutoIpState autoipState = AUTOIP_IDLE;
+unsigned long autoipDhcpWaitStart = 0;
+unsigned long autoipNextAction = 0;
+unsigned long autoipLastDefendCheck = 0;
+bool autoipLastLinkUp = false;
+int autoipProbesSent = 0;
+uint32_t autoipAttempt = 0;
+uint32_t autoipConflicts = 0;
+ip4_addr_t autoipCandidate;
+volatile int autoipCheckResult = -1;      // -1 pending, 0 free, 1 used by another device
+
+String lanIpModeName() {
+  switch (lanIpMode) {
+    case LAN_IP_DHCP: return "dhcp";
+    case LAN_IP_STATIC: return "static";
+    case LAN_IP_AUTOIP: return "link-local";
+    default: return "waiting";
+  }
+}
+
+static struct netif* findEthNetif() {
+  uint8_t mac[6];
+  ETH.macAddress(mac);
+  for (struct netif* n = netif_list; n != nullptr; n = n->next) {
+    if (n->hwaddr_len == 6 && memcmp(n->hwaddr, mac, 6) == 0) {
+      return n;
+    }
+  }
+  return nullptr;
+}
+
+// --- run in the lwIP tcpip thread ---
+static void autoipProbeCb(void* ctx) {
+  // creates a pending ARP entry + sends the request; a reply turns it into a stable entry
+  etharp_query((struct netif*)ctx, &autoipCandidate, nullptr);
+}
+
+static void autoipCheckCb(void* ctx) {
+  struct netif* n = (struct netif*)ctx;
+  struct eth_addr* eth = nullptr;
+  const ip4_addr_t* ip = nullptr;
+  int used = 0;
+  if (etharp_find_addr(n, &autoipCandidate, &eth, &ip) >= 0 && eth != nullptr &&
+      memcmp(eth->addr, n->hwaddr, 6) != 0) {
+    used = 1;
+  }
+  autoipCheckResult = used;
+}
+
+static void autoipAnnounceCb(void* ctx) {
+  etharp_gratuitous((struct netif*)ctx);
+}
+
+// candidate number <attempt> for this MAC: 169.254.1.0 .. 169.254.254.255 without .0 / .255
+static void autoipMakeCandidate(uint32_t attempt) {
+  uint8_t mac[6];
+  ETH.macAddress(mac);
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < 6; i++) {
+    h ^= mac[i];
+    h *= 16777619u;
+  }
+  h ^= attempt * 2654435761u;
+  uint32_t host;
+  do {
+    host = 256u + (h % (254u * 256u));
+    h = h * 1103515245u + 12345u;
+  } while ((host & 0xFF) == 0 || (host & 0xFF) == 0xFF);
+  IP4_ADDR(&autoipCandidate, 169, 254, (host >> 8) & 0xFF, host & 0xFF);
+}
+
+static String autoipCandidateText() {
+  char buf[16];
+  return String(ip4addr_ntoa_r(&autoipCandidate, buf, sizeof(buf)));
+}
+
+void maintainLinkLocalFallback() {
+  if (!ethernetActive) {
+    return;
+  }
+  unsigned long now = millis();
+  bool link = ETH.linkUp();
+  if (link != autoipLastLinkUp) {
+    autoipLastLinkUp = link;
+    autoipState = AUTOIP_IDLE;
+    if (link) {
+      autoipDhcpWaitStart = now;
+      if (lanIpMode == LAN_IP_AUTOIP && lan_dhcp_enabled) {
+        Serial.println("[NET] link up again - trying DHCP again");
+        ETH.config(IPAddress((uint32_t)0), IPAddress((uint32_t)0), IPAddress((uint32_t)0));    // back to DHCP
+        lanIpMode = LAN_IP_WAITING;
+      }
+    }
+  }
+  if (!lan_dhcp_enabled) {
+    lanIpMode = LAN_IP_STATIC;
+    return;
+  }
+  if (!link) {
+    return;
+  }
+
+  if (lanIpMode != LAN_IP_AUTOIP) {
+    if ((uint32_t)ETH.localIP() != 0) {
+      if (lanIpMode != LAN_IP_DHCP) {
+        Serial.println("[NET] address from DHCP: " + ETH.localIP().toString());
+      }
+      lanIpMode = LAN_IP_DHCP;
+      autoipState = AUTOIP_IDLE;
+      return;
+    }
+    lanIpMode = LAN_IP_WAITING;
+    if (autoipState == AUTOIP_IDLE && now - autoipDhcpWaitStart < AUTOIP_DHCP_TIMEOUT_MS) {
+      return;
+    }
+  }
+
+  struct netif* n = findEthNetif();
+  if (n == nullptr) {
+    return;
+  }
+
+  switch (autoipState) {
+    case AUTOIP_IDLE:
+      if (lanIpMode == LAN_IP_AUTOIP) {
+        // address in use: check now and then that no other device has appeared with it
+        if (now - autoipLastDefendCheck < AUTOIP_DEFEND_CHECK_MS) {
+          return;
+        }
+        autoipLastDefendCheck = now;
+        autoipCandidate.addr = (uint32_t)ETH.localIP();
+        autoipCheckResult = -1;
+        tcpip_callback(autoipCheckCb, n);
+        autoipNextAction = now + 100;
+        autoipState = AUTOIP_WAIT_DEFEND;
+        return;
+      }
+      if (autoipAttempt >= AUTOIP_MAX_ATTEMPTS) {
+        return;
+      }
+      autoipMakeCandidate(autoipAttempt);
+      Serial.println("[NET] no DHCP answer - probing link-local address " + autoipCandidateText());
+      autoipProbesSent = 0;
+      autoipNextAction = now;
+      autoipState = AUTOIP_PROBING;
+      return;
+
+    case AUTOIP_PROBING:
+      if ((long)(now - autoipNextAction) < 0) {
+        return;
+      }
+      if (autoipProbesSent < AUTOIP_PROBE_COUNT) {
+        tcpip_callback(autoipProbeCb, n);
+        autoipProbesSent++;
+        autoipNextAction = now + AUTOIP_PROBE_INTERVAL_MS;
+        return;
+      }
+      autoipNextAction = now + AUTOIP_PROBE_WAIT_MS;
+      autoipState = AUTOIP_WAIT_REPLIES;
+      return;
+
+    case AUTOIP_WAIT_REPLIES:
+      if ((long)(now - autoipNextAction) < 0) {
+        return;
+      }
+      autoipCheckResult = -1;
+      tcpip_callback(autoipCheckCb, n);
+      autoipNextAction = now + 100;
+      autoipState = AUTOIP_WAIT_CHECK;
+      return;
+
+    case AUTOIP_WAIT_CHECK:
+      if (autoipCheckResult < 0 && (long)(now - autoipNextAction) < 0) {
+        return;
+      }
+      if (autoipCheckResult == 1) {
+        autoipConflicts++;
+        Serial.println("[NET] " + autoipCandidateText() + " is used by another device - next address");
+        autoipAttempt++;
+        autoipState = AUTOIP_IDLE;
+        return;
+      }
+      if ((uint32_t)ETH.localIP() != 0) {          // DHCP answered meanwhile
+        autoipState = AUTOIP_IDLE;
+        return;
+      }
+      ETH.config(IPAddress((uint32_t)autoipCandidate.addr), IPAddress(0, 0, 0, 0), IPAddress(255, 255, 0, 0));
+      lanIpMode = LAN_IP_AUTOIP;
+      autoipLastDefendCheck = now;
+      tcpip_callback(autoipAnnounceCb, n);
+      Serial.println("[NET] link-local address " + autoipCandidateText() + " / 255.255.0.0 (no DHCP server)");
+      autoipState = AUTOIP_IDLE;
+      return;
+
+    case AUTOIP_WAIT_DEFEND:
+      if (autoipCheckResult < 0 && (long)(now - autoipNextAction) < 0) {
+        return;
+      }
+      autoipState = AUTOIP_IDLE;
+      if (autoipCheckResult == 1) {
+        autoipConflicts++;
+        Serial.println("[NET] another device uses " + ETH.localIP().toString() + " - choosing a new address");
+        autoipAttempt++;
+        ETH.config(IPAddress((uint32_t)0), IPAddress((uint32_t)0), IPAddress((uint32_t)0));   // drop the address (DHCP runs again)
+        lanIpMode = LAN_IP_WAITING;
+        autoipDhcpWaitStart = now - AUTOIP_DHCP_TIMEOUT_MS;   // probe the next candidate right away
+      }
+      return;
   }
 }
 
@@ -2290,6 +2594,7 @@ void setupAPIEndpoints() {
     response["success"] = true;
     response["connected"] = plc.isConnected();
     response["last_communication"] = lastPlcCommunication;
+    response["firmware_version"] = FW_VERSION;
     
     String responseStr;
     serializeJson(response, responseStr);
@@ -2777,10 +3082,14 @@ void setupAPIEndpoints() {
     
     // ESP32 information
     JsonObject esp32Info = response.createNestedObject("esp32_info");
+    esp32Info["firmware_version"] = FW_VERSION;
+    esp32Info["firmware_confirmed"] = !otaPendingVerify;   // false: new firmware not yet confirmed (rollback possible)
     esp32Info["free_heap"] = ESP.getFreeHeap();
     esp32Info["uptime"] = millis() / 1000; // uptime in seconds
     esp32Info["wifi_status"] = getNetworkStatusText();
     esp32Info["ip_address"] = getNetworkIP();
+    esp32Info["ip_mode"] = lanIpModeName();          // dhcp | static | link-local | waiting
+    esp32Info["link_local_conflicts"] = autoipConflicts;
     esp32Info["mac_address"] = getNetworkMacAddress();
     esp32Info["rssi"] = getNetworkRSSI();
     esp32Info["ssid"] = getNetworkSSID();
@@ -3155,6 +3464,8 @@ void setupAPIEndpoints() {
     DynamicJsonDocument response(1024);
     response["success"] = true;
     response["dhcp_enabled"] = lan_dhcp_enabled;
+    response["ip_mode"] = lanIpModeName();           // dhcp | static | link-local | waiting
+    response["current_ip"] = ethernetActive ? ETH.localIP().toString() : String("");
     response["ip"] = lan_ip;
     response["gateway"] = lan_gateway;
     response["subnet"] = lan_subnet;
@@ -3667,6 +3978,8 @@ void handleFilesystemUpload() {
 void loop() {
   server.handleClient();
   handleUdpBroadcast();
+  maintainLinkLocalFallback();
+  maintainOtaRollback();
   if (wifiApStarted) {
     dnsServer.processNextRequest();
   }
