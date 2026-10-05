@@ -77,6 +77,9 @@ constexpr eth_clock_mode_t ETH_CLK_MODE_CFG = ETH_CLOCK_GPIO0_IN;
 
 // Communication settings
 #define COMMAND_TIMEOUT 100
+// SET / GET of one channel: the PLC answers within its own cycle (measured up to ~75 ms for '?',
+// more while modules are busy) - 100 ms was too short and made /api/set fail now and then
+#define SET_COMMAND_TIMEOUT 500
 #define MAX_RESPONSE_LENGTH 1024
 #define MAX_MULTILINE_RESPONSE_LENGTH 8192   // LIST / ? with many modules
 #define HEARTBEAT_INTERVAL 30000
@@ -2392,7 +2395,7 @@ void setupAPIEndpoints() {
         cmdUpper.toUpperCase();
         cmdUpper.trim();
         bool isMultiLineCommand = (cmdUpper == "LIST" || cmdUpper == "?");
-        int timeout = isMultiLineCommand ? 5000 : COMMAND_TIMEOUT;
+        int timeout = isMultiLineCommand ? 5000 : SET_COMMAND_TIMEOUT;
 
         String plcResponse;
         bool simulated = false;
@@ -2466,7 +2469,7 @@ void setupAPIEndpoints() {
 
   // Set channel value using query parameters: /api/set?module=1&channel=2&value=3.14
   server.on("/api/set", HTTP_GET, []() {
-    Serial.println("[WEB] /api/set requested");
+    // Serial.println("[WEB] /api/set requested");   // per-request print costs time
     DynamicJsonDocument response(1024);
 
     if ((!server.hasArg("module") && !server.hasArg("moduleNo")) ||
@@ -2540,7 +2543,7 @@ void setupAPIEndpoints() {
     bool simulated = false;
 
     if (plc.isConnected()) {
-      plcResponse = plc.sendCommand(plcCommand, COMMAND_TIMEOUT);
+      plcResponse = plc.sendCommand(plcCommand, SET_COMMAND_TIMEOUT);
     } else if (simulatorActive) {
       Serial.println("[WEB] /api/set using simulator for: '" + plcCommand + "'");
       plcResponse = handleVirtualCommand(plcCommand);
@@ -2556,7 +2559,7 @@ void setupAPIEndpoints() {
         server.send(200, "application/json", responseStr);
         return;
       }
-      plcResponse = plc.sendCommand(plcCommand, COMMAND_TIMEOUT);
+      plcResponse = plc.sendCommand(plcCommand, SET_COMMAND_TIMEOUT);
     }
 
     response["success"] = simulated ? true : !plcResponse.startsWith("ERROR");
