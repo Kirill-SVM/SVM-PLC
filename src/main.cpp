@@ -882,11 +882,11 @@ void initializeEthernet() {
   }
 
   ethernetActive = ETH.begin(
+    ETH_PHY_TYPE_CFG,
     ETH_PHY_ADDR_CFG,
-    ETH_PHY_POWER_CFG,
     ETH_PHY_MDC_CFG,
     ETH_PHY_MDIO_CFG,
-    ETH_PHY_TYPE_CFG,
+    ETH_PHY_POWER_CFG,
     ETH_CLK_MODE_CFG
   );
 

@@ -14,13 +14,30 @@ The AI should ask you for missing details such as the exact sensor and valve cha
 
 ## 2. Let the AI prepare and build your project
 
-The AI should create or use a **private** repository under your GitHub account, make the firmware and GUI changes, push them there, and wait for the **SVM-PLC Build** workflow. A successful build produces an artifact containing `firmware.bin` and `littlefs.bin`.
+The AI should create or use a **private** repository under your GitHub account, make the firmware and GUI changes, push them there, and wait for the **SVM-PLC Build** workflow. A successful build produces an artifact containing `bootloader.bin`, `partitions.bin`, `firmware.bin`, and `littlefs.bin`.
 
 You must authorize the AI's GitHub integration or terminal access for it to do those steps. Never paste your GitHub password or access token into a chat. If your AI cannot access GitHub or Actions, it should tell you rather than claim the build succeeded. Use the fallback steps below in that case.
 
-## 3. Upload the files after a successful build
+## 3. Install the files after a successful build
 
 The AI should give you the successful Actions run or artifact link and prompt you to install the images. Keep the device powered and connected to your trusted local network; do not expose its update page to the public internet.
+
+### First install or first update from the old partition layout
+
+The new layout gives each OTA firmware slot 1.5 MiB. The browser updater cannot change a device's partition table, so this one-time transition must be flashed over USB. Use an ESP32 USB flashing tool or a qualified installer, and select all four files from the artifact at these addresses:
+
+| File | Flash address |
+| --- | --- |
+| `bootloader.bin` | `0x1000` |
+| `partitions.bin` | `0x8000` |
+| `firmware.bin` | `0x10000` |
+| `littlefs.bin` | `0x310000` |
+
+Do not use the browser Firmware Update tab for this first partition change. After the USB flash finishes, power-cycle the device and confirm the web page loads.
+
+### Later updates
+
+After the device has the new partition layout, browser updates work as before:
 
 1. Open the SVM-PLC web page in your browser.
 2. Open **Firmware Update** and sign in if prompted.

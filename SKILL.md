@@ -12,7 +12,7 @@ The user may provide only a description of the machine. Take responsibility for 
 4. **Implement and review.** Put autonomous machine behavior in firmware code under `src/`, coordinating PLC I/O with the existing serial command and polling logic. Put presentation and operator interaction in `data/js/customMachineGui.js`. Keep the standard tabs available. Prefer non-blocking state machines and explicit fault handling; do not put safety-critical behavior in browser timers.
 5. **Commit and trigger the build.** Review the diff for unrelated files and secrets, commit the intended changes, and push only to the user's private repository. A push starts `.github/workflows/build.yml`; if it does not, manually dispatch the `SVM-PLC Build` workflow.
 6. **Check the actual build result.** Wait for the GitHub Actions run to complete and inspect its logs. If it fails, diagnose and fix the issue, then push and re-run. Make no more than three repair attempts before reporting the blocker and asking the user for help or missing information.
-7. **Only after a successful run, prompt the user to install the images.** Provide the Actions run or artifact link and tell the user to download and extract the `SVM-PLC-<commit>` artifact. Ask them to upload `firmware.bin` and `littlefs.bin` in the device's Firmware Update tab and reboot only after successful uploads. Do not claim the device was updated.
+7. **Only after a successful run, prompt the user to install the images.** Provide the Actions run or artifact link and tell the user to download and extract the `SVM-PLC-<commit>` artifact. For a first install or a device still using the old partition table, explain that the new table must be flashed once over USB using `bootloader.bin`, `partitions.bin`, `firmware.bin`, and `littlefs.bin` at the offsets documented in `HOWTO.md`; the web updater cannot change partitions. For later updates, ask them to upload `firmware.bin` and `littlefs.bin` in the device's Firmware Update tab and reboot only after successful uploads. Do not claim the device was updated.
 
 **OTA deployment is not part of this workflow.** Do not attempt to upload firmware directly to a device or expose its update interface to the internet. The workflow only builds downloadable artifacts; device installation remains a user action.
 
@@ -25,8 +25,9 @@ If the AI environment cannot access GitHub Actions artifacts, give the user the 
 - `data/js/customMachineGui.js` is the single optional machine-GUI entry point. It is not a plugin system: there is no discovery, upload, or registration mechanism.
 - `data/js/adminAuth.js` handles administrator login for Calibration and Firmware Update.
 - `data/channelList.txt` is the web filesystem's default channel map. `SPIFFS/channelList.txt` is a tracked copy used by the firmware project.
+- `partitions.csv` defines the dual-OTA app slots and LittleFS size for the 4 MB flash.
 - `src/PLC_Web_API_Documentation.md` describes the existing HTTP API.
-- `platformio.ini` defines the PlatformIO build target (`wt32-eth01`) and LittleFS filesystem.
+- `platformio.ini` pins Espressif platform 8.0.0, defines the PlatformIO build target (`wt32-eth01`), custom partition table, and LittleFS filesystem.
 - `version.txt` is the single source for the firmware and web interface version. `scripts/version.py` generates the firmware define and `data/version.json`.
 
 ## Adding a machine GUI
@@ -78,9 +79,9 @@ Keep the custom GUI self-contained in this fixed entry point. It may add machine
 
 ## Cloud builds and OTA deployment
 
-The GitHub Actions workflow in `.github/workflows/build.yml` builds the firmware and LittleFS image on pushes, pull requests, or manual dispatch. Download both `.bin` files from the workflow run's artifact to flash them locally or upload them through the device's Firmware Update tab. Users should create a repository from this template or push their clone to their own GitHub repository; a local-only clone does not trigger a cloud build.
+The GitHub Actions workflow in `.github/workflows/build.yml` builds the firmware and LittleFS image on pushes, pull requests, or manual dispatch. Its artifact contains `bootloader.bin`, `partitions.bin`, `firmware.bin`, and `littlefs.bin`. Users should create a repository from this template or push their clone to their own GitHub repository; a local-only clone does not trigger a cloud build.
 
-The workflow builds artifacts only; it does not deploy to a device. A GitHub-hosted runner generally cannot reach a device on a private LAN. More importantly, do not expose the device's update endpoints to the public internet: firmware update requests are not authenticated server-side, and ArduinoOTA currently uses a shared password embedded in firmware. A future automated deployment should use a trusted self-hosted runner on the device's LAN and per-device authentication before enabling OTA uploads.
+The workflow builds artifacts only; it does not deploy to a device. The new partition table must be flashed over USB once; the browser updater cannot change it. After that, firmware and filesystem images can be uploaded through the device's Firmware Update tab. A GitHub-hosted runner generally cannot reach a device on a private LAN. Do not expose the device's update endpoints to the public internet: firmware update requests are not authenticated server-side, and ArduinoOTA currently uses a shared password embedded in firmware.
 
 ## Safe extension guidelines
 
