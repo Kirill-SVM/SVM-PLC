@@ -185,6 +185,50 @@ Response includes:
 - `value`
 - `response`
 
+### Upload channel list file
+```bash
+curl -F "file=@channelList.csv" http://<PLC_IP>/api/upload
+```
+
+This uploads a CSV/TXT channel definition file and replaces `/channelList.txt` on the ESP32 filesystem. The file is parsed immediately; valid entries are loaded into the runtime channel table.
+
+Required columns:
+- `Module`
+- `Channel`
+
+Optional columns:
+- `Type`
+- `Name`
+- `Unit`
+- `Offset`
+- `Scale`
+
+Example file:
+
+```csv
+Module,Channel,Type,Name,Unit,Offset,Scale
+1,1,AI,AI1,V,0,1
+1,2,AI,AI2,V,0,1
+2,1,DI,DI1,BOOL,0,1
+8,3,DO,DO3,BOOL,0,1
+```
+
+Status check:
+
+```bash
+curl http://<PLC_IP>/api/channel-list/status
+```
+
+Returns:
+```json
+{
+  "success": true,
+  "loaded": true,
+  "entries": 18,
+  "file_exists": true
+}
+```
+
 ## Minimal AI usage pattern
 
 ```bash
