@@ -342,16 +342,6 @@
                 gap: 8px;
             }
 
-            .view-toggle-container, .hmi-selector-container {
-                margin-left: 0;
-                margin-top: 8px;
-            }
-
-            .hmi-selector-header {
-                min-width: 120px;
-                width: 100%;
-            }
-
             .header-channel-status {
                 max-width: none;
                 text-align: center;
@@ -1107,140 +1097,6 @@
 
         .sub-tab-content.active {
             display: block;
-        }
-
-        /* HMI System Styles */
-
-        .hmi-plugin-content {
-            min-height: 400px;
-            background: white;
-            border-radius: 8px;
-            border: 1px solid #dee2e6;
-            overflow: hidden;
-        }
-
-        .hmi-placeholder {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 400px;
-            color: #6c757d;
-            text-align: center;
-        }
-
-        .hmi-placeholder h3 {
-            margin-bottom: 10px;
-            color: #495057;
-        }
-
-        .hmi-placeholder p {
-            margin: 0;
-            font-size: 14px;
-        }
-
-        /* View Toggle Switch Styles */
-        .view-toggle-container {
-            margin-left: 15px;
-        }
-
-        .view-toggle-label {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 12px;
-            font-weight: 500;
-            color: #495057;
-            cursor: pointer;
-            user-select: none;
-        }
-
-        .view-label {
-            min-width: 35px;
-            text-align: center;
-        }
-
-        .view-toggle {
-            position: relative;
-            width: 45px;
-            height: 22px;
-        }
-
-        .view-toggle input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .toggle-slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: #28a745;
-            transition: 0.3s;
-            border-radius: 22px;
-            border: 2px solid #20c997;
-        }
-
-        .toggle-slider:before {
-            position: absolute;
-            content: "";
-            height: 16px;
-            width: 16px;
-            left: 2px;
-            bottom: 2px;
-            background-color: white;
-            transition: 0.3s;
-            border-radius: 50%;
-        }
-
-        .view-toggle input:checked + .toggle-slider {
-            background-color: #007bff;
-            border-color: #0056b3;
-        }
-
-        .view-toggle input:checked + .toggle-slider:before {
-            transform: translateX(23px);
-        }
-
-        .view-toggle input:checked ~ .view-label:last-child {
-            font-weight: bold;
-            color: #007bff;
-        }
-
-        .view-toggle input:not(:checked) ~ .view-label:first-child {
-            font-weight: bold;
-            color: #28a745;
-        }
-
-        /* HMI Selector in Header Styles */
-        .hmi-selector-container {
-            margin-left: 15px;
-        }
-
-        .hmi-selector-header {
-            padding: 6px 12px;
-            border: 1px solid #ced4da;
-            border-radius: 4px;
-            background-color: white;
-            font-size: 12px;
-            color: #495057;
-            cursor: pointer;
-            min-width: 140px;
-            transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
-        }
-
-        .hmi-selector-header:focus {
-            outline: none;
-            border-color: #007bff;
-            box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
-        }
-
-        .hmi-selector-header:hover {
-            border-color: #adb5bd;
         }
 
         /* View Container Styles */
@@ -2304,39 +2160,6 @@
             border-radius: 2px;
         }
 
-        /* Plugin System - Removed, no longer used
-        .plugin-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 20px;
-            padding: 20px;
-        }
-
-        .plugin-container {
-            background: white;
-            border: 1px solid #dee2e6;
-            border-radius: 8px;
-            padding: 20px;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-        }
-
-        .plugin-container h3 {
-            margin: 0 0 10px 0;
-            color: #495057;
-            font-size: 18px;
-        }
-
-        .plugin-container p {
-            margin: 0 0 15px 0;
-            color: #6c757d;
-            font-size: 14px;
-        }
-
-        .plugin-container button {
-            width: 100%;
-        }
-        */
-
         /* Toast Notification System */
         #toastContainer {
             position: fixed;
@@ -2485,30 +2308,12 @@
                             <span id="connectionText">No communication</span>
                         </div>
                         
-                        <!-- View Toggle Switch -->
-                        <div class="view-toggle-container">
-                            <label class="view-toggle-label">
-                                <span class="view-label">Config</span>
-                                <div class="view-toggle">
-                                    <input type="checkbox" id="viewToggleSwitch" checked>
-                                    <span class="toggle-slider"></span>
-                                </div>
-                                <span class="view-label">HMI</span>
-                            </label>
-                        </div>
-                        
-                        <!-- HMI Selection Dropdown -->
-                        <div class="hmi-selector-container">
-                            <select id="hmiSelector" class="hmi-selector-header">
-                                <option value="">Select HMI...</option>
-                            </select>
-                            <button id="adminLoginBtn" 
-                                    style="margin-left: 10px; padding: 6px 12px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"
-                                    title="Login to access admin-only HMIs">🔐 Admin</button>
-                            <button id="adminLogoutBtn" 
-                                    style="margin-left: 10px; padding: 6px 12px; background: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; display: none;"
-                                    title="Logout from admin access">🔓 Logout</button>
-                        </div>
+                        <button id="adminLoginBtn"
+                                style="margin-left: 10px; padding: 6px 12px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"
+                                title="Login to access administrator-only pages">Admin Login</button>
+                        <button id="adminLogoutBtn"
+                                style="margin-left: 10px; padding: 6px 12px; background: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; display: none;"
+                                title="Logout from administrator access">Admin Logout</button>
                     </div>
                     <div id="channelListStatus" class="info-panel header-channel-status"
                         style="display: block; font-size: 12px; padding: 8px 15px; border-radius: 5px; border: 1px solid rgb(195, 230, 203); background-color: rgb(212, 237, 218); color: rgb(21, 87, 36);">
@@ -2526,39 +2331,28 @@
             </div>
         </div>
 
-        <!-- View Toggle Switch (moved to header) -->
-
         <!-- Main Content -->
         <div class="main-content">
-            <!-- HMI View -->
-            <div id="hmi-view" class="view-container active">
-                <div id="hmiContainer">
-                    <!-- HMI plugins will be loaded here -->
-                </div>
-            </div>
-
-            <!-- Configuration View -->
-            <div id="configuration-view" class="view-container">
+            <div id="configuration-view" class="view-container active">
                 <!-- Sub-Tab Navigation for Configuration -->
                 <div class="mobile-tab-menu" id="mobileTabMenu">
                     <button type="button" class="mobile-tab-menu-button" onclick="toggleMobileTabMenu()" aria-expanded="false">
-                        <span id="mobileTabMenuLabel">Modules</span>
+                        <span id="mobileTabMenuLabel">Module View</span>
                         <span aria-hidden="true">☰</span>
                     </button>
                     <div class="mobile-tab-menu-list">
                         <div class="sub-tabs">
-                    <div class="sub-tab active" onclick="showTab('modules')">Modules</div>
-                    <div class="sub-tab" onclick="showTab('graph')">Graph</div>
-                    <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')">Calibration</div>
-                    <div class="sub-tab" onclick="showTab('channels')">Channel List</div>
-                    <div class="sub-tab" onclick="showTab('hmi-files')">HMI Files</div>
-                    <div class="sub-tab" onclick="showTab('terminal')">Terminal</div>
-                    <div id="simulatorTab" class="sub-tab" onclick="showTab('simulator')" style="display: none;">Simulator</div>
-                    <div class="sub-tab" onclick="showTab('wifi')">WiFi/LAN</div>
+                    <div id="machineGuiTab" class="sub-tab" onclick="showTab('machine-gui')" style="display: none;">Machine GUI</div>
+                    <div class="sub-tab active" onclick="showTab('modules')">Module View</div>
+                    <div class="sub-tab" onclick="showTab('channels')">Channel Config</div>
+                        <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')">Calibration</div>
+                    <div class="sub-tab" onclick="showTab('wifi')">WLAN Setup</div>
                     <div id="firmwareUpdateTab" class="sub-tab" onclick="showTab('firmware-update')">Firmware Update</div>
-                    <div class="sub-tab" onclick="showTab('api-help')">API Help</div>
                         </div>
                     </div>
+                </div>
+                <div id="machine-gui-tab" class="sub-tab-content">
+                    <div id="customMachineGuiContainer"></div>
                 </div>
                 <!-- Modules Tab -->
                 <div id="modules-tab" class="sub-tab-content active">
@@ -2567,8 +2361,6 @@
                 </div>
             </div>
 
-            <!-- Actions Tab - Removed, plugin system no longer used -->
-            
             <!-- Calibration Tab -->
                 <div id="calibration-tab" class="sub-tab-content">
                 <div class="calibration-controls">
@@ -2657,41 +2449,6 @@
                     </div>
                     <div class="channel-list-preview" id="channelListPreview">
                         <!-- Channel list preview will be shown here -->
-                    </div>
-                </div>
-            </div>
-
-            <!-- HMI Files Tab -->
-                <div id="hmi-files-tab" class="sub-tab-content">
-                <div style="padding: 10px 0;">
-                    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
-                        <button onclick="plcController.refreshHmiFiles()" class="btn-primary">Refresh HMI List</button>
-                        <button onclick="plcController.openHmiFilePicker()" class="btn-primary">Upload HMI .js</button>
-                        <button onclick="plcController.createDefaultHmiConfig()" class="btn-secondary">Create Default Config</button>
-                        <button onclick="plcController.saveHmiConfigFromTable()" class="btn-warning">Save HMI Settings</button>
-                        <button onclick="plcController.reloadHmiPlugins()" class="btn-secondary">Reload HMI Plugins</button>
-                        <input type="file" id="hmiFileInput" accept=".js" style="display:none;" onchange="plcController.handleHmiFileChosen(event)">
-                    </div>
-                    <div id="hmiFilesStatus" class="info-panel" style="margin-bottom:12px;">
-                        <strong>HMI Files:</strong> Not loaded
-                    </div>
-                    <div style="overflow-x:auto; background:#fff; border:1px solid #dee2e6; border-radius:6px;">
-                        <table style="width:100%; border-collapse:collapse; min-width:780px;">
-                            <thead>
-                                <tr style="background:#f8f9fa;">
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">File</th>
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Plugin Name</th>
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Installed</th>
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Enabled</th>
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Admin Only</th>
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Description</th>
-                                    <th style="border:1px solid #dee2e6; padding:8px; text-align:left;">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody id="hmiFilesTableBody">
-                                <tr><td colspan="7" style="padding:10px; text-align:center; color:#6c757d;">No HMI data loaded yet.</td></tr>
-                            </tbody>
-                        </table>
                     </div>
                 </div>
             </div>
@@ -3093,73 +2850,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             </div>
         </div>
 
-        <!-- Plugin Container -->
-        <div class="action-field" id="plugin-container">
-            <!-- Plugins will be loaded here -->
-        </div>
     </div>
 
-    <script src="js/hmiManager.js?v=2"></script>
+    <script src="js/adminAuth.js"></script>
+    <script src="js/customMachineGui.js"></script>
     <script>
-        function getStoredViewPreference() {
-            try {
-                const storedValue = localStorage.getItem('webplc-view-mode');
-                return storedValue === 'config' ? 'config' : 'hmi';
-            } catch (error) {
-                console.warn('Failed to read saved view preference:', error);
-                return 'hmi';
-            }
-        }
-
-        function setStoredViewPreference(mode) {
-            try {
-                localStorage.setItem('webplc-view-mode', mode);
-            } catch (error) {
-                console.warn('Failed to save view preference:', error);
-            }
-        }
-
-        function toggleView() {
-            const viewToggle = document.getElementById('viewToggleSwitch');
-            const hmiView = document.getElementById('hmi-view');
-            const configView = document.getElementById('configuration-view');
-            const isHmiMode = viewToggle ? viewToggle.checked : (getStoredViewPreference() === 'hmi');
-
-            if (viewToggle) {
-                viewToggle.checked = isHmiMode;
-            }
-
-            if (isHmiMode) {
-                // Show HMI
-                if (hmiView) hmiView.classList.add('active');
-                if (configView) configView.classList.remove('active');
-                
-                // Initialize HMI system when first shown
-                if (plcController && plcController.hmiManager && !plcController.hmiInitialized) {
-                    console.log('HMI view activated - initializing HMI system');
-                    plcController.initializeHMI().catch(error => {
-                        console.error('Error initializing HMI on view switch:', error);
-                    });
-                }
-            } else {
-                // Show Configuration
-                if (hmiView) hmiView.classList.remove('active');
-                if (configView) configView.classList.add('active');
-            }
-
-            setStoredViewPreference(isHmiMode ? 'hmi' : 'config');
-        }
-
-        function setupViewToggle() {
-            const viewToggle = document.getElementById('viewToggleSwitch');
-            if (viewToggle) {
-                const savedMode = getStoredViewPreference();
-                viewToggle.checked = savedMode === 'hmi';
-                viewToggle.addEventListener('change', toggleView);
-                toggleView();
-            }
-        }
-
         function getStoredSystemName() {
             try {
                 return localStorage.getItem('webplc-system-name') || '';
@@ -3287,59 +2982,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
         }
 
-        function autoMinimizeHeader() {
-            const header = document.querySelector('.header');
-            const minimizeBtn = document.getElementById('headerMinimizeBtn');
-            const icon = minimizeBtn.querySelector('.minimize-icon');
-            
-            if (!header || !minimizeBtn || !icon) {
-                console.warn('Header elements not found for auto-minimize');
-                return;
-            }
-            
-            const isAlreadyMinimized = header.classList.contains('minimized');
-            
-            if (!isAlreadyMinimized) {
-                // Add highlight animation first
-                highlightMinimizeButton();
-                
-                // Wait a bit for the animation to start, then minimize
-                setTimeout(() => {
-                    header.classList.add('minimized');
-                    icon.textContent = '▼';
-                    minimizeBtn.title = 'Expand header';
-                    
-                    // Save state to localStorage
-                    try {
-                        localStorage.setItem('headerMinimized', 'true');
-                    } catch (error) {
-                        console.warn('Failed to save auto-minimize state:', error);
-                    }
-                    
-                    console.log('Header auto-minimized after HMI load');
-                }, 800); // Wait for highlight animation to be visible
-            }
-        }
-
-        function highlightMinimizeButton() {
-            const minimizeBtn = document.getElementById('headerMinimizeBtn');
-            if (!minimizeBtn) return;
-            
-            // Add highlight class
-            minimizeBtn.classList.add('highlight');
-            
-            // Remove highlight class after animation completes
-            setTimeout(() => {
-                minimizeBtn.classList.remove('highlight');
-            }, 2000); // Match the animation duration
-            
-            console.log('Minimize button highlighted');
-        }
-
-        // Make functions available globally for HMI manager
-        window.autoMinimizeHeader = autoMinimizeHeader;
-        window.highlightMinimizeButton = highlightMinimizeButton;
-
         // Restore header minimize state from localStorage
         function restoreHeaderState() {
             try {
@@ -3378,11 +3020,15 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
         }
 
         function showTab(tabId) {
-            if (tabId === 'simulator') {
+            const availableTabs = ['modules', 'channels', 'calibration', 'wifi', 'firmware-update'];
+            if (plcController && plcController.hasCustomMachineGui) {
+                availableTabs.push('machine-gui');
+            }
+            if (!availableTabs.includes(tabId)) {
                 tabId = 'modules';
             }
 
-            if ((tabId === 'calibration' || tabId === 'firmware-update') && plcController && plcController.hmiManager && !plcController.hmiManager.isAdmin) {
+            if ((tabId === 'calibration' || tabId === 'firmware-update') && plcController && !plcController.adminAuth.isAdmin) {
                 const accessName = tabId === 'calibration' ? 'Calibration' : 'Firmware Update';
                 showToast(`Admin login required to access ${accessName} tab.`, 'warning', 'Access Restricted');
                 tabId = 'modules';
@@ -3429,20 +3075,10 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 }
             }
 
-            // Initialize graph when switching to graph tab
-            if (tabId === 'graph' && plcController) {
-                plcController.initializeGraph();
-            }
-            
             // Load WiFi/LAN configuration when switching to the network tab
             if (tabId === 'wifi') {
                 wifiConfig.loadConfig();
                 wifiConfig.loadLanConfig();
-            }
-
-            // Load HMI file manager data when switching to the HMI files tab.
-            if (tabId === 'hmi-files' && plcController) {
-                plcController.refreshHmiFiles();
             }
         }
 
@@ -4049,10 +3685,9 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.graphCanvas = null;
                 this.graphContext = null;
 
-                // HMI Management
-                this.hmiManager = new HMIManager(this);
-                this.hmiInitialized = false;
-                this.hmiFiles = [];
+                this.adminAuth = new AdminAuth(this);
+                this.hasCustomMachineGui = false;
+                this.customMachineGuiLastError = '';
 
                 // DOM Element References
                 this.logOutput = document.getElementById('logOutput');
@@ -4257,7 +3892,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             }
 
             /**
-             * Debug method to log current PLC data structure (for plugin development)
+             * Debug method to log the current PLC data structure
              */
             debugPLCData() {
                 this.log('=== PLC Data Debug Info ===');
@@ -4302,45 +3937,54 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 this.startStatusRefresh();
 
-                // Start action loading process (but don't wait for it in constructor)
-                this.initializeActionsAndPlugins();
             }
 
-            async initializeActionsAndPlugins() {
+            async initializeCustomMachineGui() {
+                const gui = window.customMachineGui;
+                if (!gui || typeof gui.mount !== 'function') {
+                    return false;
+                }
+
+                const container = document.getElementById('customMachineGuiContainer');
+                const tab = document.getElementById('machineGuiTab');
+                if (!container || !tab) {
+                    throw new Error('Custom machine GUI mount elements are missing');
+                }
+
                 try {
-                    this.log('Starting HMI loading...');
-                    
-                    // Initialize HMI system
-                    this.log('Initializing HMI system...');
-                    await this.initializeHMI();
-                    
-                    this.hmiInitialized = true;
-                    this.log('HMI initialization complete');
+                    if (await gui.mount(container, this) === false) {
+                        return false;
+                    }
+
+                    this.hasCustomMachineGui = true;
+                    tab.style.display = 'inline-block';
+                    this.notifyCustomMachineGui();
+                    return true;
                 } catch (error) {
-                    this.log(`Error during initialization: ${error.message}`);
-                    console.error('Initialization error:', error);
+                    const message = error instanceof Error ? error.message : String(error);
+                    console.error('Custom machine GUI initialization failed:', error);
+                    this.log(`Custom machine GUI initialization failed: ${message}`);
+                    showToast(`Custom machine GUI initialization failed: ${message}`, 'error');
+                    return false;
                 }
             }
 
-            async initializeHMI() {
+            notifyCustomMachineGui() {
+                const gui = window.customMachineGui;
+                if (!this.hasCustomMachineGui || !gui || typeof gui.onDataUpdate !== 'function') {
+                    return;
+                }
+
                 try {
-                    this.log('Loading HMI plugins dynamically from hmi folder...');
-                    console.log('initializeHMI: Starting...');
-                    
-                    if (!this.hmiManager) {
-                        this.log('ERROR: hmiManager not found!');
-                        console.error('hmiManager not found!');
-                        return;
-                    }
-                    
-                    // Initialize HMI plugins
-                    await this.hmiManager.initializeHMIPlugins();
-                    
-                    this.log('HMI initialization complete');
-                    
+                    gui.onDataUpdate(this.modules, this);
+                    this.customMachineGuiLastError = '';
                 } catch (error) {
-                    this.log(`Error loading HMI: ${error.message}`);
-                    console.error('HMI loading error:', error);
+                    const message = error instanceof Error ? error.message : String(error);
+                    if (message !== this.customMachineGuiLastError) {
+                        console.error('Custom machine GUI update failed:', error);
+                        this.log(`Custom machine GUI update failed: ${message}`);
+                        this.customMachineGuiLastError = message;
+                    }
                 }
             }
 
@@ -4440,11 +4084,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 if (this.isSimulating) {
                     this.stopSimulator(false); // false = automatic stop, preserve running state
                     return; // stopSimulator handles everything for virtual mode
-                }
-
-                // Notify HMI of disconnection
-                if (this.hmiManager) {
-                    this.hmiManager.onDisconnect();
                 }
 
                 if (this.pollingInterval) {
@@ -5087,6 +4726,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 // Prüfe Kompatibilität zwischen erkannten Modulen und Kanalliste
                 this.checkChannelListCompatibility();
+                this.notifyCustomMachineGui();
             }
 
             checkChannelListCompatibility() {
@@ -5232,6 +4872,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.isConnected = false;
                 this.consecutiveQueryErrors = 0;
                 this.modules = [];
+                this.notifyCustomMachineGui();
                 if (this.modulesContainer) {
                     this.modulesContainer.innerHTML = '';
                 }
@@ -5240,9 +4881,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 if (this.pollingInterval) {
                     clearInterval(this.pollingInterval);
                     this.pollingInterval = null;
-                }
-                if (this.hmiManager) {
-                    this.hmiManager.onDisconnect();
                 }
             }
 
@@ -5386,11 +5024,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         }
                     }
                 }
-                
-                // Notify HMI of data update
-                if (this.hmiManager) {
-                    this.hmiManager.onDataUpdate(this.modules);
-                }
+                this.notifyCustomMachineGui();
             }
 
             getTransmittedValueCount(values) {
@@ -5606,7 +5240,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             getLastActiveTab() {
                 const savedTab = localStorage.getItem('plcControllerActiveTab');
                 // Valid tab names
-                const validTabs = ['modules', 'calibration', 'graph', 'channels', 'hmi-files', 'terminal', 'simulator'];
+                const validTabs = ['modules', 'calibration', 'channels', 'wifi', 'firmware-update'];
                 return validTabs.includes(savedTab) ? savedTab : 'modules';
             }
 
@@ -5953,11 +5587,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 });
                 
                 this.updateSimulatorRuntime();
-                
-                // Notify HMI of data update
-                if (this.hmiManager) {
-                    this.hmiManager.onDataUpdate(this.modules);
-                }
             }
 
             getRandomValue(type) {
@@ -6197,11 +5826,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         });
                     }
                 });
-                
-                // Notify HMI of data update
-                if (this.hmiManager) {
-                    this.hmiManager.onDataUpdate(this.modules);
-                }
             }
             
             updateAnalogValue(moduleId, channel, value) {
@@ -6498,9 +6122,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     this.displayChannelListInTab();
                 }
 
-                if (tabName === 'hmi-files') {
-                    this.refreshHmiFiles();
-                }
             }
 
             // Kanaltabelle aktualisieren
@@ -7994,293 +7615,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 }
             }
 
-            updateHmiFilesStatus(message, type = 'info') {
-                const status = document.getElementById('hmiFilesStatus');
-                if (!status) return;
-
-                const color = type === 'error' ? '#721c24' : (type === 'success' ? '#155724' : '#0c5460');
-                status.style.color = color;
-                status.innerHTML = `<strong>HMI Files:</strong> ${message}`;
-            }
-
-            escapeHtml(value) {
-                return String(value || '')
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;')
-                    .replace(/"/g, '&quot;')
-                    .replace(/'/g, '&#39;');
-            }
-
-            async refreshHmiFiles() {
-                try {
-                    this.updateHmiFilesStatus('Loading installed HMI files...', 'info');
-                    const response = await fetch(`/api/hmi/list?t=${Date.now()}`, { cache: 'no-store' });
-                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response' }));
-
-                    if (!response.ok || !result.success) {
-                        throw new Error(result.message || `HTTP ${response.status}`);
-                    }
-
-                    this.hmiFiles = Array.isArray(result.files) ? result.files : [];
-                    this.renderHmiFilesTable();
-                    this.updateHmiFilesStatus(`Loaded ${this.hmiFiles.length} HMI entries`, 'success');
-                } catch (error) {
-                    this.hmiFiles = [];
-                    this.renderHmiFilesTable();
-                    this.updateHmiFilesStatus(`Error: ${error.message}`, 'error');
-                }
-            }
-
-            renderHmiFilesTable() {
-                const tbody = document.getElementById('hmiFilesTableBody');
-                if (!tbody) return;
-
-                if (!this.hmiFiles || this.hmiFiles.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" style="padding:10px; text-align:center; color:#6c757d;">No HMI files found.</td></tr>';
-                    return;
-                }
-
-                const sorted = [...this.hmiFiles].sort((a, b) => String(a.file || '').localeCompare(String(b.file || '')));
-                tbody.innerHTML = sorted.map(item => {
-                    const file = this.escapeHtml(item.file || '');
-                    const pluginName = this.escapeHtml(this.getHmiPluginDisplayName(item.file || ''));
-                    const installedText = item.installed ? 'Yes' : 'Missing';
-                    const enabledChecked = item.enabled ? 'checked' : '';
-                    const adminChecked = item.adminOnly ? 'checked' : '';
-                    const desc = this.escapeHtml(item.description || '');
-                    const installedColor = item.installed ? '#155724' : '#721c24';
-                    const deleteDisabled = item.installed ? '' : 'disabled';
-
-                    return `
-                        <tr data-hmi-file="${file}">
-                            <td style="border:1px solid #dee2e6; padding:8px; font-family:monospace;">${file}</td>
-                            <td style="border:1px solid #dee2e6; padding:8px;">${pluginName}</td>
-                            <td style="border:1px solid #dee2e6; padding:8px; color:${installedColor};">${installedText}</td>
-                            <td style="border:1px solid #dee2e6; padding:8px;"><input type="checkbox" class="hmi-enabled" ${enabledChecked}></td>
-                            <td style="border:1px solid #dee2e6; padding:8px;"><input type="checkbox" class="hmi-admin-only" ${adminChecked}></td>
-                            <td style="border:1px solid #dee2e6; padding:8px;"><input type="text" class="hmi-description" value="${desc}" style="width:100%;" placeholder="Optional description"></td>
-                            <td style="border:1px solid #dee2e6; padding:8px;">
-                                <button class="btn-warning" style="padding:4px 8px; font-size:12px;" onclick="plcController.deleteHmiFile('${file}')" ${deleteDisabled}>Delete</button>
-                            </td>
-                        </tr>
-                    `;
-                }).join('');
-            }
-
-            getHmiPluginDisplayName(fileName) {
-                const rawFile = String(fileName || '');
-                const fallback = rawFile.replace(/\.js$/i, '') || 'Unknown';
-
-                try {
-                    if (!this.hmiManager || !Array.isArray(this.hmiManager.hmiPlugins)) {
-                        return fallback;
-                    }
-
-                    const bySourceFile = this.hmiManager.hmiPlugins.find(p => p && p.sourceFile === rawFile && p.name);
-                    if (bySourceFile) {
-                        return bySourceFile.name;
-                    }
-
-                    let className = '';
-                    if (this.hmiManager.hmiLoader && typeof this.hmiManager.hmiLoader.getClassNameFromFile === 'function') {
-                        if (this.hmiManager.hmiLoader.fileClassMap && this.hmiManager.hmiLoader.fileClassMap[rawFile]) {
-                            className = this.hmiManager.hmiLoader.fileClassMap[rawFile];
-                        } else {
-                            className = this.hmiManager.hmiLoader.getClassNameFromFile(rawFile);
-                        }
-                    }
-
-                    if (!className) return fallback;
-
-                    const plugin = this.hmiManager.hmiPlugins.find(p => p && p.constructor && p.constructor.name === className);
-                    if (plugin && plugin.name) {
-                        return plugin.name;
-                    }
-
-                    return className;
-                } catch (error) {
-                    return fallback;
-                }
-            }
-
-            syncHmiSelectorFromManager() {
-                try {
-                    if (this.hmiManager && typeof this.hmiManager.populateHeaderSelector === 'function') {
-                        this.hmiManager.populateHeaderSelector();
-                    }
-                } catch (error) {
-                    this.log(`Failed to sync HMI selector: ${error.message}`);
-                }
-            }
-
-            openHmiFilePicker() {
-                const input = document.getElementById('hmiFileInput');
-                if (!input) return;
-                input.value = '';
-                input.click();
-            }
-
-            async handleHmiFileChosen(event) {
-                const file = event && event.target && event.target.files && event.target.files[0] ? event.target.files[0] : null;
-                if (!file) return;
-                await this.uploadHmiFile(file);
-            }
-
-            async uploadHmiFile(file) {
-                try {
-                    this.updateHmiFilesStatus(`Uploading ${file.name} ...`, 'info');
-                    const formData = new FormData();
-                    formData.append('file', file, file.name);
-
-                    const response = await fetch('/api/hmi/upload', {
-                        method: 'POST',
-                        body: formData
-                    });
-                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from upload endpoint' }));
-
-                    if (!response.ok || !result.success) {
-                        throw new Error(result.message || `Upload failed (${response.status})`);
-                    }
-
-                    this.updateHmiFilesStatus(result.message || `Uploaded ${file.name}`, 'success');
-                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
-                        await this.hmiManager.forceReload();
-                        this.syncHmiSelectorFromManager();
-                    }
-                    await this.refreshHmiFiles();
-                } catch (error) {
-                    this.updateHmiFilesStatus(`Upload failed: ${error.message}`, 'error');
-                }
-            }
-
-            async saveHmiConfigFromTable() {
-                const tbody = document.getElementById('hmiFilesTableBody');
-                if (!tbody) return;
-
-                const rows = Array.from(tbody.querySelectorAll('tr[data-hmi-file]'));
-                const hmis = rows.map(row => {
-                    const file = row.getAttribute('data-hmi-file') || '';
-                    const enabled = !!row.querySelector('.hmi-enabled')?.checked;
-                    const adminOnly = !!row.querySelector('.hmi-admin-only')?.checked;
-                    const description = row.querySelector('.hmi-description')?.value || '';
-                    return { file, enabled, adminOnly, description };
-                });
-
-                try {
-                    this.updateHmiFilesStatus('Saving hmi-config.json ...', 'info');
-                    const response = await fetch('/api/hmi/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ hmis })
-                    });
-                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from config endpoint' }));
-
-                    if (!response.ok || !result.success) {
-                        throw new Error(result.message || `Save failed (${response.status})`);
-                    }
-
-                    this.updateHmiFilesStatus(`Config saved (${result.saved || 0} entries)`, 'success');
-                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
-                        await this.hmiManager.forceReload();
-                        this.syncHmiSelectorFromManager();
-                    }
-                    await this.refreshHmiFiles();
-                } catch (error) {
-                    this.updateHmiFilesStatus(`Save failed: ${error.message}`, 'error');
-                }
-            }
-
-            async createDefaultHmiConfig() {
-                const confirmed = confirm('Create default HMI config from installed .js files? This will overwrite current enabled/admin-only settings.');
-                if (!confirmed) return;
-
-                try {
-                    if (!Array.isArray(this.hmiFiles) || this.hmiFiles.length === 0) {
-                        await this.refreshHmiFiles();
-                    }
-
-                    const installedFiles = (this.hmiFiles || [])
-                        .filter(item => item && item.installed && item.file)
-                        .map(item => ({
-                            file: String(item.file),
-                            enabled: true,
-                            adminOnly: false,
-                            description: item.description || ''
-                        }))
-                        .sort((a, b) => a.file.localeCompare(b.file));
-
-                    if (installedFiles.length === 0) {
-                        this.updateHmiFilesStatus('No installed .js files found in /hmi to build default config.', 'error');
-                        return;
-                    }
-
-                    this.updateHmiFilesStatus(`Creating default config from ${installedFiles.length} installed files ...`, 'info');
-                    const response = await fetch('/api/hmi/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ hmis: installedFiles })
-                    });
-
-                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from config endpoint' }));
-                    if (!response.ok || !result.success) {
-                        throw new Error(result.message || `Default config creation failed (${response.status})`);
-                    }
-
-                    this.updateHmiFilesStatus(`Default config created (${result.saved || installedFiles.length} entries).`, 'success');
-                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
-                        await this.hmiManager.forceReload();
-                        this.syncHmiSelectorFromManager();
-                    }
-                    await this.refreshHmiFiles();
-                } catch (error) {
-                    this.updateHmiFilesStatus(`Default config failed: ${error.message}`, 'error');
-                }
-            }
-
-            async deleteHmiFile(fileName) {
-                const confirmed = confirm(`Delete HMI file ${fileName}?`);
-                if (!confirmed) return;
-
-                try {
-                    this.updateHmiFilesStatus(`Deleting ${fileName} ...`, 'info');
-                    const response = await fetch('/api/hmi/delete', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ file: fileName })
-                    });
-                    const result = await response.json().catch(() => ({ success: false, message: 'Invalid response from delete endpoint' }));
-
-                    if (!response.ok || !result.success) {
-                        throw new Error(result.message || `Delete failed (${response.status})`);
-                    }
-
-                    this.updateHmiFilesStatus(result.message || `${fileName} deleted`, 'success');
-                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
-                        await this.hmiManager.forceReload();
-                        this.syncHmiSelectorFromManager();
-                    }
-                    await this.refreshHmiFiles();
-                } catch (error) {
-                    this.updateHmiFilesStatus(`Delete failed: ${error.message}`, 'error');
-                }
-            }
-
-            async reloadHmiPlugins() {
-                try {
-                    if (this.hmiManager && typeof this.hmiManager.forceReload === 'function') {
-                        await this.hmiManager.forceReload();
-                        this.syncHmiSelectorFromManager();
-                        this.updateHmiFilesStatus('HMI plugins reloaded', 'success');
-                        await this.refreshHmiFiles();
-                    } else {
-                        this.updateHmiFilesStatus('HMI manager not available', 'error');
-                    }
-                } catch (error) {
-                    this.updateHmiFilesStatus(`Reload failed: ${error.message}`, 'error');
-                }
-            }
-
             generateChannelListTemplate() {
                 if (!this.modules || this.modules.length === 0) {
                     alert('Please connect to PLC first to detect modules.');
@@ -8601,16 +7935,10 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             if (adminLoginBtn) {
                 adminLoginBtn.onclick = function(e) {
                     e.preventDefault();
-                    if (plcController && plcController.hmiManager && typeof plcController.hmiManager.showAdminLogin === 'function') {
-                        plcController.hmiManager.showAdminLogin((success) => {
-                            if (success) plcController.hmiManager.populateHeaderSelector();
-                        });
+                    if (plcController && plcController.adminAuth) {
+                        plcController.adminAuth.showAdminLogin();
                     } else {
-                        console.error('Admin login not ready yet', {
-                            plcController: !!plcController,
-                            hmiManager: !!(plcController && plcController.hmiManager),
-                            showAdminLogin: !!(plcController && plcController.hmiManager && plcController.hmiManager.showAdminLogin)
-                        });
+                        console.error('Admin login not ready yet');
                         alert('System is still loading, please wait...');
                     }
                 };
@@ -8619,8 +7947,8 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             if (adminLogoutBtn) {
                 adminLogoutBtn.onclick = function(e) {
                     e.preventDefault();
-                    if (plcController && plcController.hmiManager && typeof plcController.hmiManager.adminLogout === 'function') {
-                        plcController.hmiManager.adminLogout();
+                    if (plcController && plcController.adminAuth) {
+                        plcController.adminAuth.adminLogout();
                     } else {
                         console.error('Admin logout not ready yet');
                     }
@@ -8630,14 +7958,13 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             initializeHeaderVersion();
             initializeSystemName();
 
-            // Setup view toggle (HMI is default)
-            setupViewToggle();
-            
             // Restore header minimize state
             restoreHeaderState();
+
+            const hasCustomMachineGui = await plcController.initializeCustomMachineGui();
             
             // Initialize sub-tab system with last active tab
-            const lastActiveTab = plcController.getLastActiveTab();
+            const lastActiveTab = hasCustomMachineGui ? 'machine-gui' : plcController.getLastActiveTab();
             showTab(lastActiveTab);
             
             // Try to refresh the PLC state from the SVM-PLC API on startup,

@@ -197,11 +197,6 @@ std::vector<ChannelListEntry> channelListEntries;
 bool channelListLoaded = false;
 File channelListUploadFile;
 bool channelListUploadAccepted = false;
-File hmiUploadFile;
-bool hmiUploadAccepted = false;
-bool hmiUploadSucceeded = false;
-String hmiUploadTargetPath = "";
-String hmiUploadMessage = "";
 
 #define WIFI_CHECK_INTERVAL 10000      // Check WiFi every 10 seconds
 #define WIFI_RECONNECT_INTERVAL 30000   // Wait 30 seconds between reconnect attempts
@@ -687,15 +682,11 @@ void setupOTA();
 void setupWebServer();
 void setupAPIEndpoints();
 void handleFileUpload();
-void handleHmiFileUpload();
 void handleFirmwareUpload();
 void handleFilesystemUpload();
 String safeUpdateErrorString();
 bool loadChannelListEntries();
 const ChannelListEntry* findChannelListEntry(int moduleNo, int channelNo);
-bool sanitizeHmiFilename(const String& inputName, String& safeName);
-bool readHmiConfig(DynamicJsonDocument& config);
-bool writeHmiConfig(const DynamicJsonDocument& config);
 
 // HTML Content (compressed/minified version)
 const char* html_content = R"rawliteral(
@@ -2124,12 +2115,7 @@ void setupWebServer() {
     Serial.println("[WEB] 404 for " + server.uri());
     String path = server.uri();
     
-    // List of optional paths that may not exist (plugins, actions, etc.)
-    // Don't log errors for these
-    bool isOptionalPath = path.startsWith("/actions/") || 
-                          path.startsWith("/plugins/") ||
-                          path.startsWith("/hmi/") ||
-                          path.endsWith(".map");
+    bool isOptionalPath = path.endsWith(".map");
     
     // Try to serve file from LittleFS
     if (LittleFS.exists(path)) {
@@ -2168,7 +2154,7 @@ void setupWebServer() {
     
     // Send appropriate response
     if (path.endsWith(".js") || path.endsWith(".json")) {
-      // Return empty object/array for missing plugins/actions
+      // Return a JavaScript comment for a missing script file.
       String emptyResponse = path.endsWith(".json") ? "{}" : "// File not found";
       server.send(404, "application/javascript", emptyResponse);
     } else {
@@ -2264,76 +2250,6 @@ String handleVirtualCommand(String command) {
   }
 
   return "ERROR: Unknown command";
-}
-
-bool sanitizeHmiFilename(const String& inputName, String& safeName) {
-  safeName = inputName;
-  safeName.trim();
-  safeName.replace("\\", "/");
-
-  int slash = safeName.lastIndexOf('/');
-  if (slash >= 0) {
-    safeName = safeName.substring(slash + 1);
-  }
-
-  if (safeName.length() == 0 || !safeName.endsWith(".js")) {
-    return false;
-  }
-
-  for (size_t i = 0; i < safeName.length(); i++) {
-    char c = safeName.charAt(i);
-    bool ok = (c >= 'a' && c <= 'z') ||
-              (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') ||
-              c == '_' || c == '-' || c == '.';
-    if (!ok) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-bool readHmiConfig(DynamicJsonDocument& config) {
-  config.clear();
-
-  if (!LittleFS.exists("/hmi/hmi-config.json")) {
-    config.createNestedArray("hmis");
-    return true;
-  }
-
-  File file = LittleFS.open("/hmi/hmi-config.json", "r");
-  if (!file) {
-    return false;
-  }
-
-  DeserializationError err = deserializeJson(config, file);
-  file.close();
-  if (err) {
-    return false;
-  }
-
-  if (!config.containsKey("hmis") || !config["hmis"].is<JsonArray>()) {
-    config.remove("hmis");
-    config.createNestedArray("hmis");
-  }
-
-  return true;
-}
-
-bool writeHmiConfig(const DynamicJsonDocument& config) {
-  if (!LittleFS.exists("/hmi")) {
-    LittleFS.mkdir("/hmi");
-  }
-
-  File file = LittleFS.open("/hmi/hmi-config.json", "w");
-  if (!file) {
-    return false;
-  }
-
-  size_t written = serializeJsonPretty(config, file);
-  file.close();
-  return written > 0;
 }
 
 void setupAPIEndpoints() {
@@ -3129,292 +3045,6 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   });
 
-  // List installed HMI files and configuration state.
-  server.on("/api/hmi/list", HTTP_GET, []() {
-    DynamicJsonDocument response(12288);
-    DynamicJsonDocument config(8192);
-    bool configLoaded = readHmiConfig(config);
-    JsonArray cfgItems = configLoaded ? config["hmis"].as<JsonArray>() : JsonArray();
-
-    response["success"] = true;
-    response["config_loaded"] = configLoaded;
-
-    JsonArray filesArray = response.createNestedArray("files");
-    std::vector<String> seenFiles;
-
-    File hmiDir = LittleFS.open("/hmi", "r");
-    if (hmiDir && hmiDir.isDirectory()) {
-      File file = hmiDir.openNextFile();
-      while (file) {
-        if (!file.isDirectory()) {
-          String fullName = file.name();
-          int slash = fullName.lastIndexOf('/');
-          String baseName = (slash >= 0) ? fullName.substring(slash + 1) : fullName;
-          String lower = baseName;
-          lower.toLowerCase();
-
-          if (lower.endsWith(".js")) {
-            seenFiles.push_back(baseName);
-
-            JsonObject cfgMatch;
-            for (JsonObject cfgItem : cfgItems) {
-              String cfgFile = cfgItem["file"] | "";
-              if (cfgFile == baseName) {
-                cfgMatch = cfgItem;
-                break;
-              }
-            }
-
-            JsonObject out = filesArray.createNestedObject();
-            out["file"] = baseName;
-            out["size"] = (uint32_t)file.size();
-            out["installed"] = true;
-            out["configured"] = !cfgMatch.isNull();
-            out["enabled"] = cfgMatch.isNull() ? false : (bool)(cfgMatch["enabled"] | false);
-            out["adminOnly"] = cfgMatch.isNull() ? false : (bool)(cfgMatch["adminOnly"] | false);
-            out["description"] = cfgMatch.isNull() ? "" : String((const char*)(cfgMatch["description"] | ""));
-          }
-        }
-        file = hmiDir.openNextFile();
-      }
-    }
-    if (hmiDir) {
-      hmiDir.close();
-    }
-
-    int removedMissingConfigEntries = 0;
-    if (configLoaded) {
-      JsonArray hmis = config["hmis"].as<JsonArray>();
-      for (int i = (int)hmis.size() - 1; i >= 0; i--) {
-        String cfgFile = hmis[i]["file"] | "";
-        bool exists = false;
-        for (size_t j = 0; j < seenFiles.size(); j++) {
-          if (seenFiles[j] == cfgFile) {
-            exists = true;
-            break;
-          }
-        }
-
-        if (!exists) {
-          hmis.remove(i);
-          removedMissingConfigEntries++;
-        }
-      }
-
-      if (removedMissingConfigEntries > 0) {
-        writeHmiConfig(config);
-      }
-    }
-
-    for (JsonObject cfgItem : cfgItems) {
-      String cfgFile = cfgItem["file"] | "";
-      if (cfgFile.length() == 0) continue;
-
-      bool alreadySeen = false;
-      for (size_t i = 0; i < seenFiles.size(); i++) {
-        if (seenFiles[i] == cfgFile) {
-          alreadySeen = true;
-          break;
-        }
-      }
-      if (alreadySeen) continue;
-
-      JsonObject out = filesArray.createNestedObject();
-      out["file"] = cfgFile;
-      out["size"] = 0;
-      out["installed"] = false;
-      out["configured"] = true;
-      out["enabled"] = (bool)(cfgItem["enabled"] | false);
-      out["adminOnly"] = (bool)(cfgItem["adminOnly"] | false);
-      out["description"] = String((const char*)(cfgItem["description"] | ""));
-    }
-
-    response["count"] = (int)filesArray.size();
-    response["removed_missing_config_entries"] = removedMissingConfigEntries;
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-
-  // Read current HMI configuration file.
-  server.on("/api/hmi/config", HTTP_GET, []() {
-    DynamicJsonDocument response(12288);
-    DynamicJsonDocument config(8192);
-    bool ok = readHmiConfig(config);
-
-    response["success"] = ok;
-    if (!ok) {
-      response["message"] = "Failed to read /hmi/hmi-config.json";
-      response.createNestedArray("hmis");
-    } else {
-      response["message"] = "HMI config loaded";
-      JsonArray src = config["hmis"].as<JsonArray>();
-      JsonArray dst = response.createNestedArray("hmis");
-      for (JsonObject item : src) {
-        JsonObject out = dst.createNestedObject();
-        out["file"] = String((const char*)(item["file"] | ""));
-        out["enabled"] = (bool)(item["enabled"] | false);
-        out["adminOnly"] = (bool)(item["adminOnly"] | false);
-        out["description"] = String((const char*)(item["description"] | ""));
-      }
-    }
-
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-
-  // Save HMI configuration file.
-  server.on("/api/hmi/config", HTTP_POST, []() {
-    DynamicJsonDocument response(4096);
-    DynamicJsonDocument request(16384);
-    DynamicJsonDocument normalized(16384);
-
-    if (!server.hasArg("plain")) {
-      response["success"] = false;
-      response["message"] = "Missing JSON body";
-      String responseStr;
-      serializeJson(response, responseStr);
-      server.send(200, "application/json", responseStr);
-      return;
-    }
-
-    DeserializationError err = deserializeJson(request, server.arg("plain"));
-    if (err) {
-      response["success"] = false;
-      response["message"] = "Invalid JSON: " + String(err.c_str());
-      String responseStr;
-      serializeJson(response, responseStr);
-      server.send(200, "application/json", responseStr);
-      return;
-    }
-
-    if (!request.containsKey("hmis") || !request["hmis"].is<JsonArray>()) {
-      response["success"] = false;
-      response["message"] = "Expected JSON with hmis array";
-      String responseStr;
-      serializeJson(response, responseStr);
-      server.send(200, "application/json", responseStr);
-      return;
-    }
-
-    JsonArray dst = normalized.createNestedArray("hmis");
-    JsonArray src = request["hmis"].as<JsonArray>();
-    std::vector<String> seen;
-    int skipped = 0;
-
-    for (JsonObject item : src) {
-      String fileName = item["file"] | "";
-      String safeName;
-      if (!sanitizeHmiFilename(fileName, safeName)) {
-        skipped++;
-        continue;
-      }
-
-      bool duplicate = false;
-      for (size_t i = 0; i < seen.size(); i++) {
-        if (seen[i] == safeName) {
-          duplicate = true;
-          break;
-        }
-      }
-      if (duplicate) continue;
-      seen.push_back(safeName);
-
-      JsonObject out = dst.createNestedObject();
-      out["file"] = safeName;
-      out["enabled"] = (bool)(item["enabled"] | false);
-      out["adminOnly"] = (bool)(item["adminOnly"] | false);
-      out["description"] = String((const char*)(item["description"] | ""));
-    }
-
-    if (!writeHmiConfig(normalized)) {
-      response["success"] = false;
-      response["message"] = "Failed to write /hmi/hmi-config.json";
-      String responseStr;
-      serializeJson(response, responseStr);
-      server.send(200, "application/json", responseStr);
-      return;
-    }
-
-    response["success"] = true;
-    response["message"] = "HMI config saved";
-    response["saved"] = (int)dst.size();
-    response["skipped_invalid"] = skipped;
-
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-
-  // Upload a single HMI JavaScript file to /hmi.
-  server.on("/api/hmi/upload", HTTP_POST, []() {
-    DynamicJsonDocument response(1024);
-    response["success"] = hmiUploadSucceeded;
-    response["message"] = hmiUploadMessage.length() > 0 ? hmiUploadMessage : (hmiUploadSucceeded ? "HMI file uploaded" : "HMI upload failed");
-    response["path"] = hmiUploadTargetPath;
-
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-
-    hmiUploadMessage = "";
-    hmiUploadTargetPath = "";
-    hmiUploadSucceeded = false;
-  }, handleHmiFileUpload);
-
-  // Delete an HMI JavaScript file and remove matching config entry.
-  server.on("/api/hmi/delete", HTTP_POST, []() {
-    DynamicJsonDocument response(1024);
-    DynamicJsonDocument request(1024);
-
-    String fileArg = server.hasArg("file") ? server.arg("file") : "";
-    if (fileArg.length() == 0 && server.hasArg("plain")) {
-      DeserializationError err = deserializeJson(request, server.arg("plain"));
-      if (!err) {
-        fileArg = request["file"] | "";
-      }
-    }
-
-    String safeName;
-    if (!sanitizeHmiFilename(fileArg, safeName)) {
-      response["success"] = false;
-      response["message"] = "Invalid HMI filename";
-      String responseStr;
-      serializeJson(response, responseStr);
-      server.send(200, "application/json", responseStr);
-      return;
-    }
-
-    String path = "/hmi/" + safeName;
-    bool removedFile = LittleFS.exists(path) ? LittleFS.remove(path) : false;
-
-    DynamicJsonDocument config(8192);
-    bool configUpdated = false;
-    if (readHmiConfig(config)) {
-      JsonArray hmis = config["hmis"].as<JsonArray>();
-      for (int i = (int)hmis.size() - 1; i >= 0; i--) {
-        String cfgFile = hmis[i]["file"] | "";
-        if (cfgFile == safeName) {
-          hmis.remove(i);
-          configUpdated = true;
-        }
-      }
-      if (configUpdated) {
-        writeHmiConfig(config);
-      }
-    }
-
-    response["success"] = removedFile || configUpdated;
-    response["removed_file"] = removedFile;
-    response["removed_config_entry"] = configUpdated;
-    response["message"] = (removedFile || configUpdated) ? "HMI removed" : "HMI file not found";
-
-    String responseStr;
-    serializeJson(response, responseStr);
-    server.send(200, "application/json", responseStr);
-  });
-  
   // File upload endpoint
   server.on("/api/upload", HTTP_POST, []() {
     DynamicJsonDocument response(512);
@@ -3771,116 +3401,6 @@ void handleFileUpload() {
     }
     channelListUploadAccepted = false;
     Serial.println("[UPLOAD] Channel list upload aborted");
-  }
-}
-
-void handleHmiFileUpload() {
-  HTTPUpload& upload = server.upload();
-
-  if (upload.status == UPLOAD_FILE_START) {
-    hmiUploadAccepted = false;
-    hmiUploadSucceeded = false;
-    hmiUploadMessage = "";
-    hmiUploadTargetPath = "";
-
-    if (hmiUploadFile) {
-      hmiUploadFile.close();
-    }
-
-    String safeName;
-    if (!sanitizeHmiFilename(upload.filename, safeName)) {
-      hmiUploadMessage = "Invalid HMI filename. Only .js files with safe characters are allowed.";
-      Serial.println("[HMI UPLOAD] Invalid filename: " + upload.filename);
-      return;
-    }
-
-    if (!LittleFS.exists("/hmi")) {
-      LittleFS.mkdir("/hmi");
-    }
-
-    hmiUploadTargetPath = "/hmi/" + safeName;
-    hmiUploadFile = LittleFS.open(hmiUploadTargetPath, "w");
-    if (!hmiUploadFile) {
-      hmiUploadMessage = "Failed to open target file for writing";
-      Serial.println("[HMI UPLOAD] Failed to open: " + hmiUploadTargetPath);
-      return;
-    }
-
-    hmiUploadAccepted = true;
-    Serial.println("[HMI UPLOAD] Writing file: " + hmiUploadTargetPath);
-  } else if (upload.status == UPLOAD_FILE_WRITE) {
-    if (hmiUploadAccepted && hmiUploadFile && upload.buf != nullptr && upload.currentSize > 0) {
-      hmiUploadFile.write(upload.buf, upload.currentSize);
-    }
-  } else if (upload.status == UPLOAD_FILE_END) {
-    if (hmiUploadFile) {
-      hmiUploadFile.close();
-    }
-
-    if (hmiUploadAccepted) {
-      String uploadedFile = hmiUploadTargetPath;
-      int slash = uploadedFile.lastIndexOf('/');
-      if (slash >= 0) {
-        uploadedFile = uploadedFile.substring(slash + 1);
-      }
-
-      // Ensure uploaded HMI is enabled in config so it appears immediately after reload.
-      DynamicJsonDocument config(8192);
-      bool configOk = readHmiConfig(config);
-      if (!configOk) {
-        config.clear();
-        config.createNestedArray("hmis");
-      }
-
-      JsonArray hmis = config["hmis"].as<JsonArray>();
-      if (hmis.isNull()) {
-        config.remove("hmis");
-        hmis = config.createNestedArray("hmis");
-      }
-
-      bool found = false;
-      for (JsonObject item : hmis) {
-        String cfgFile = item["file"] | "";
-        if (cfgFile == uploadedFile) {
-          item["enabled"] = true;
-          if (!item.containsKey("adminOnly")) {
-            item["adminOnly"] = false;
-          }
-          if (!item.containsKey("description")) {
-            item["description"] = "";
-          }
-          found = true;
-          break;
-        }
-      }
-
-      if (!found) {
-        JsonObject entry = hmis.createNestedObject();
-        entry["file"] = uploadedFile;
-        entry["enabled"] = true;
-        entry["adminOnly"] = false;
-        entry["description"] = "";
-      }
-
-      bool configSaved = writeHmiConfig(config);
-      hmiUploadSucceeded = true;
-      hmiUploadMessage = configSaved
-        ? ("HMI uploaded and enabled: " + hmiUploadTargetPath)
-        : ("HMI uploaded, but failed to update hmi-config.json: " + hmiUploadTargetPath);
-      Serial.println("[HMI UPLOAD] Complete: " + hmiUploadTargetPath);
-    } else if (hmiUploadMessage.length() == 0) {
-      hmiUploadMessage = "HMI upload rejected";
-    }
-
-    hmiUploadAccepted = false;
-  } else if (upload.status == UPLOAD_FILE_ABORTED) {
-    if (hmiUploadFile) {
-      hmiUploadFile.close();
-    }
-    hmiUploadAccepted = false;
-    hmiUploadSucceeded = false;
-    hmiUploadMessage = "HMI upload aborted";
-    Serial.println("[HMI UPLOAD] Aborted");
   }
 }
 

@@ -1,0 +1,56 @@
+# Simple SVM-PLC How-To
+
+The goal is simple: give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to create or update a private repository and use its Actions workflow.
+
+## 1. Give the skill to your AI
+
+1. Open [SKILL.md](./SKILL.md) in this repository.
+2. Copy the whole file into your AI tool's skill, project-instructions, or custom-prompt area. If the AI supports file attachments, attach the file instead.
+3. Tell the AI what you want the machine to do. For example:
+
+   > Use the SVM-PLC skill. When the tank-low sensor is active, open the refill valve. Close it when the high-level sensor activates, or after 10 seconds, whichever happens first. Keep the valve closed if PLC communication is lost.
+
+The AI should ask you for missing details such as the exact sensor and valve channels, signal polarity, and safe behavior on faults. Answer those questions; do not guess the physical wiring.
+
+## 2. Let the AI prepare and build your project
+
+The AI should create or use a **private** repository under your GitHub account, make the firmware and GUI changes, push them there, and wait for the **SVM-PLC Build** workflow. A successful build produces an artifact containing `firmware.bin` and `littlefs.bin`.
+
+You must authorize the AI's GitHub integration or terminal access for it to do those steps. Never paste your GitHub password or access token into a chat. If your AI cannot access GitHub or Actions, it should tell you rather than claim the build succeeded. Use the fallback steps below in that case.
+
+## 3. Upload the files after a successful build
+
+The AI should give you the successful Actions run or artifact link and prompt you to install the images. Keep the device powered and connected to your trusted local network; do not expose its update page to the public internet.
+
+1. Open the SVM-PLC web page in your browser.
+2. Open **Firmware Update** and sign in if prompted.
+3. Download and extract the `SVM-PLC-...` artifact from the Actions run.
+4. Upload `firmware.bin` in the firmware section.
+5. Upload `littlefs.bin` in the filesystem section. For a complete update, upload both files.
+6. Wait for both uploads to report success, then select **Reboot Now**.
+7. After the device restarts, reload its web page and check that it works.
+
+The AI cannot install these files automatically. Do not remove power during an upload. If an upload fails, read the error and ask the AI for help before rebooting.
+
+## If the AI cannot access GitHub
+
+You can still create the private copy yourself; the AI can then work in it if your tool supports repository access.
+
+1. On GitHub, create a new repository under your account, set it to **Private**, and leave **Add a README** unchecked so it is empty.
+2. Open PowerShell or a terminal and run these commands. Replace `YOUR-USERNAME` and `YOUR-PRIVATE-REPO` with your GitHub username and new repository name:
+
+   ```sh
+   git clone --branch V2.0.0 --single-branch https://github.com/SVMtec/SVM-PLC.git my-machine
+   cd my-machine
+   git remote set-url origin https://github.com/YOUR-USERNAME/YOUR-PRIVATE-REPO.git
+   git push -u origin V2.0.0
+   ```
+
+This copies the `V2.0.0` branch, including its [build workflow](./.github/workflows/build.yml). A normal fork of the public repository stays public, so do not use a fork for private machine code.
+
+## Important
+
+- The workflow builds the files; it does **not** upload them to the device.
+- Automatic OTA deployment is not configured. A hosted GitHub runner normally cannot reach a device on your private network, and the current device update interface is not protected for direct internet access.
+- Machine control logic belongs in firmware code such as `src/main.cpp` or a dedicated module under `src/`. The custom screen belongs in `data/js/customMachineGui.js`; it must not be responsible for safety-critical behavior.
+- Change `version.txt` when preparing a new firmware version.

@@ -1,0 +1,40 @@
+name: SVM-PLC Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+
+      - name: Build firmware
+        run: pio run -e wt32-eth01
+
+      - name: Build LittleFS image
+        run: pio run -e wt32-eth01 --target buildfs
+
+      - name: Upload firmware images
+        uses: actions/upload-artifact@v4
+        with:
+          name: SVM-PLC-${{ github.sha }}
+          path: |
+            .pio/build/wt32-eth01/firmware.bin
+            .pio/build/wt32-eth01/littlefs.bin
+          if-no-files-found: error
+          retention-days: 14
