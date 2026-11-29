@@ -1,6 +1,8 @@
 # Simple SVM-PLC How-To
 
-The goal is simple: give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to create or update a private repository and use its Actions workflow.
+This guide assumes you have an SVM-PLC with a pre-flashed ESP board using the V2 partition layout. Give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware; then update the board over your local network. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to create or update a private repository and use its Actions workflow.
+
+If your board is blank, unresponsive, or still uses the V1 partition layout, see [USB installation and recovery](#usb-installation-and-recovery) at the end.
 
 ## 1. Give the skill to your AI
 
@@ -18,36 +20,23 @@ The AI should create or use a **private** repository under your GitHub account, 
 
 You must authorize the AI's GitHub integration or terminal access for it to do those steps. Never paste your GitHub password or access token into a chat. If your AI cannot access GitHub or Actions, it should tell you rather than claim the build succeeded. Use the fallback steps below in that case.
 
-## 3. Install the files after a successful build
+## 3. Update your pre-flashed board
 
-The AI should give you the successful Actions run or artifact link and prompt you to install the images. Keep the device powered and connected to your trusted local network; do not expose its update page to the public internet.
+The AI should give you the successful Actions run or artifact link and prompt you to install the images. Keep the device powered and connected to your trusted local network; do not expose its update page to the public internet. Make the machine safe before updating: restarting the PLC can change its outputs.
 
-### First install or first update from the old partition layout
-
-The new layout gives each OTA firmware slot 1.5 MiB. The browser updater cannot change a device's partition table, so this one-time transition must be flashed over USB. Use an ESP32 USB flashing tool or a qualified installer, and select all four files from the artifact at these addresses:
-
-| File | Flash address |
-| --- | --- |
-| `bootloader.bin` | `0x1000` |
-| `partitions.bin` | `0x8000` |
-| `firmware.bin` | `0x10000` |
-| `littlefs.bin` | `0x310000` |
-
-Do not use the browser Firmware Update tab for this first partition change. After the USB flash finishes, power-cycle the device and confirm the web page loads.
-
-### Later updates
-
-After the device has the new partition layout, browser updates work as before:
+For a board with the V2 layout:
 
 1. Open the SVM-PLC web page in your browser.
 2. Open **Firmware Update** and sign in if prompted.
 3. Download and extract the `SVM-PLC-...` artifact from the Actions run.
 4. Upload `firmware.bin` in the firmware section.
-5. Upload `littlefs.bin` in the filesystem section. For a complete update, upload both files.
+5. Upload `littlefs.bin` in the filesystem section. For a complete update, upload both files. This replaces the stored web files, including the channel list; back up any changes first.
 6. Wait for both uploads to report success, then select **Reboot Now**.
 7. After the device restarts, reload its web page and check that it works.
 
-The AI cannot install these files automatically. Do not remove power during an upload. If an upload fails, read the error and ask the AI for help before rebooting.
+Do not remove power during an upload. If an upload fails, read the error and ask the AI for help before rebooting. The [PLC Updater](./tools/README.md) is an alternative for finding and updating devices, with partition compatibility checks.
+
+The browser updater cannot change partition tables or verify that an arbitrary image matches the board. Do not upload V2 images to a V1 or unknown layout; use the USB procedure below to migrate a V1 board. Some older V2 firmware cannot report its layout, so confirm it before updating.
 
 ## If the AI cannot access GitHub
 
@@ -57,13 +46,13 @@ You can still create the private copy yourself; the AI can then work in it if yo
 2. Open PowerShell or a terminal and run these commands. Replace `YOUR-USERNAME` and `YOUR-PRIVATE-REPO` with your GitHub username and new repository name:
 
    ```sh
-   git clone --branch V2.0.0 --single-branch https://github.com/SVMtec/SVM-PLC.git my-machine
+   git clone --single-branch https://github.com/SVMtec/SVM-PLC.git my-machine
    cd my-machine
    git remote set-url origin https://github.com/YOUR-USERNAME/YOUR-PRIVATE-REPO.git
-   git push -u origin V2.0.0
+   git push -u origin main
    ```
 
-This copies the `V2.0.0` branch, including its [build workflow](./.github/workflows/build.yml). A normal fork of the public repository stays public, so do not use a fork for private machine code.
+This copies the default `main` branch, including its [build workflow](./.github/workflows/build.yml). A normal fork of the public repository stays public, so do not use a fork for private machine code.
 
 ## Important
 
@@ -74,3 +63,24 @@ This copies the `V2.0.0` branch, including its [build workflow](./.github/workfl
 - The browser Simulator must be started manually after each page reload. It cannot start while a real PLC is connected and stops if one connects. It does not isolate custom GUIs or other clients that call the device's API directly, so do not rely on it for machine safety.
 - Machine control logic belongs in firmware code such as `src/main.cpp` or a dedicated module under `src/`. The custom screen belongs in `data/js/customMachineGui.js`; it must not be responsible for safety-critical behavior.
 - Change `version.txt` when preparing a new firmware version.
+
+## USB installation and recovery
+
+Use this option for a blank WT32-ETH01 board, a device that cannot be updated over the network, or a V1 device migrating to the V2 partition layout. Network updates cannot change the partition table. The images and addresses below are for the WT32-ETH01 target configured in this project, not arbitrary ESP boards.
+
+Make the machine safe and back up any needed settings and channel lists first. Repartitioning or erasing flash can destroy stored data; an erase-all operation also removes saved network and other settings.
+
+1. Download and extract the artifact from a successful **SVM-PLC Build** run.
+2. Connect the board to a suitable USB-to-serial adapter and use an ESP32 USB flashing tool, or ask a qualified installer for help. Put the board into serial download mode as required by its hardware.
+3. Flash all four files from the same artifact at these addresses:
+
+   | File | Flash address |
+   | --- | --- |
+   | `bootloader.bin` | `0x1000` |
+   | `partitions.bin` | `0x8000` |
+   | `firmware.bin` | `0x10000` |
+   | `littlefs.bin` | `0x310000` |
+
+4. Restart the board and confirm that its web page loads. Configure network settings again if they were erased.
+
+Once the V2 layout is installed, subsequent updates can use the network procedure above.

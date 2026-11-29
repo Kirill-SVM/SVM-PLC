@@ -33,7 +33,7 @@ Protection against flashing something wrong:
   firmware but has no partition endpoint, its layout is unknown and uploads are blocked. Firmware image
   layout is inferred from its `V1...` or `V2...` version string, not proven by the `.bin`; an
   unknown version is blocked. Custom firmware must use the matching layout and version family.
-- The updater cannot repartition a device: use the one-time USB procedure in [HOWTO](../HOWTO.md)
+- The updater cannot repartition a device: use the one-time USB procedure in [README](../README.md#usb-installation-and-recovery)
   to move from V1 to V2. Existing V2 devices without `/api/partitions` need a compatible firmware
   containing this endpoint installed by another trusted method before the updater accepts V2 images.
 - In the unit (firmware from V1.0.7 on): a new firmware runs on probation and confirms itself only when its
