@@ -103,6 +103,9 @@ class AdminAuth {
     }
 
     adminLogout() {
+        if (this.plcController.simulatorRunning) {
+            this.plcController.stopSimulator();
+        }
         this.isAdmin = false;
         sessionStorage.removeItem('plcAdminAuth');
         sessionStorage.removeItem('hmiAdminAuth');
@@ -116,8 +119,14 @@ class AdminAuth {
         if (loginBtn) loginBtn.style.display = this.isAdmin ? 'none' : 'inline-block';
         if (logoutBtn) logoutBtn.style.display = this.isAdmin ? 'inline-block' : 'none';
 
-        ['calibration', 'firmware-update'].forEach(tabId => {
-            const tab = document.getElementById(tabId === 'calibration' ? 'calibrationTab' : 'firmwareUpdateTab');
+        const adminTabs = {
+            'calibration': 'calibrationTab',
+            'firmware-update': 'firmwareUpdateTab',
+            'terminal': 'terminalTab',
+            'simulator': 'simulatorTab'
+        };
+        Object.entries(adminTabs).forEach(([tabId, buttonId]) => {
+            const tab = document.getElementById(buttonId);
             const content = document.getElementById(`${tabId}-tab`);
             if (tab) tab.style.display = this.isAdmin ? 'inline-block' : 'none';
             if (!this.isAdmin && content && content.classList.contains('active') && typeof window.showTab === 'function') {

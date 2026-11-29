@@ -2344,10 +2344,14 @@
                         <div class="sub-tabs">
                     <div id="machineGuiTab" class="sub-tab" onclick="showTab('machine-gui')" style="display: none;">Machine GUI</div>
                     <div class="sub-tab active" onclick="showTab('modules')">Module View</div>
+                    <div class="sub-tab" onclick="showTab('graph')">Graph</div>
                     <div class="sub-tab" onclick="showTab('channels')">Channel Config</div>
+                    <div id="terminalTab" class="sub-tab" onclick="showTab('terminal')" style="display: none;">Terminal</div>
+                    <div id="simulatorTab" class="sub-tab" onclick="showTab('simulator')" style="display: none;">Simulator</div>
                         <div id="calibrationTab" class="sub-tab" onclick="showTab('calibration')">Calibration</div>
                     <div class="sub-tab" onclick="showTab('wifi')">WLAN Setup</div>
                     <div id="firmwareUpdateTab" class="sub-tab" onclick="showTab('firmware-update')">Firmware Update</div>
+                    <div class="sub-tab" onclick="showTab('api-help')">API Help</div>
                         </div>
                     </div>
                 </div>
@@ -2567,7 +2571,13 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                                 <div class="status-value" id="staStatusValue">Loading...</div>
                                 <div class="status-detail" id="staIPValue"></div>
                             </div>
+                            <div class="status-card">
+                                <div class="status-label">Ethernet / LAN</div>
+                                <div class="status-value" id="lanStatusValue">Loading...</div>
+                                <div class="status-detail" id="lanIPValue"></div>
+                            </div>
                         </div>
+                        <button class="btn-secondary" type="button" onclick="wifiConfig.loadLanConfig()">Refresh LAN Status</button>
                     </div>
 
                     <!-- AP Mode Configuration -->
@@ -3020,7 +3030,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
         }
 
         function showTab(tabId) {
-            const availableTabs = ['modules', 'channels', 'calibration', 'wifi', 'firmware-update'];
+            const availableTabs = ['modules', 'graph', 'channels', 'terminal', 'simulator', 'calibration', 'wifi', 'firmware-update', 'api-help'];
             if (plcController && plcController.hasCustomMachineGui) {
                 availableTabs.push('machine-gui');
             }
@@ -3028,8 +3038,9 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 tabId = 'modules';
             }
 
-            if ((tabId === 'calibration' || tabId === 'firmware-update') && plcController && !plcController.adminAuth.isAdmin) {
-                const accessName = tabId === 'calibration' ? 'Calibration' : 'Firmware Update';
+            const adminTabs = { 'calibration': 'Calibration', 'firmware-update': 'Firmware Update', 'terminal': 'Terminal', 'simulator': 'Simulator' };
+            if (adminTabs[tabId] && (!plcController || !plcController.adminAuth.isAdmin)) {
+                const accessName = adminTabs[tabId];
                 showToast(`Admin login required to access ${accessName} tab.`, 'warning', 'Access Restricted');
                 tabId = 'modules';
             }
@@ -3073,6 +3084,10 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 if (!plcController.calibrationData || Object.keys(plcController.calibrationData).length === 0) {
                     plcController.loadAllCalibrations();
                 }
+            }
+
+            if (tabId === 'graph' && plcController) {
+                plcController.initializeGraph();
             }
 
             // Load WiFi/LAN configuration when switching to the network tab
@@ -3221,9 +3236,14 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     if (data.success) {
                         this.currentLanConfig = data;
                         this.updateLanUI();
+                    } else {
+                        throw new Error(data.message || 'LAN status request failed');
                     }
                 } catch (error) {
                     console.error('Error loading LAN config:', error);
+                    document.getElementById('lanStatusValue').textContent = 'Unavailable';
+                    document.getElementById('lanStatusValue').classList.add('disconnected');
+                    document.getElementById('lanIPValue').textContent = error.message;
                 }
             },
 
@@ -3237,6 +3257,22 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 document.getElementById('lanDns1Input').value = this.currentLanConfig.dns1 || '';
                 document.getElementById('lanDns2Input').value = this.currentLanConfig.dns2 || '';
                 this.toggleSettingsPanel('lanStaticSettings', !this.currentLanConfig.dhcp_enabled);
+
+                const status = document.getElementById('lanStatusValue');
+                const details = document.getElementById('lanIPValue');
+                const { ethernet_initialized, link_up, current_ip, ip_mode } = this.currentLanConfig;
+                let label;
+                if (typeof ethernet_initialized !== 'boolean' || typeof link_up !== 'boolean') {
+                    label = 'Link status not reported by firmware';
+                } else if (!ethernet_initialized) {
+                    label = 'Initialization failed';
+                } else {
+                    label = link_up ? 'Link connected' : 'Link disconnected';
+                }
+                status.textContent = label;
+                status.classList.toggle('disconnected', !ethernet_initialized || !link_up);
+                const ip = current_ip && current_ip !== '0.0.0.0' ? current_ip : 'Not assigned';
+                details.textContent = `IP: ${ip}${ip_mode ? ` (${ip_mode})` : ''}`;
             },
 
             toggleLanDhcp(enabled) {
@@ -4114,6 +4150,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                     const data = await response.json();
                     const connected = Boolean(data.connected);
+                    if (this.isSimulating) {
+                        if (!connected) return true;
+                        this.stopSimulator();
+                        showToast('Simulator stopped because a real PLC connected.', 'warning', 'Simulator');
+                    }
                     const wasConnected = this.isConnected;
                     this.isConnected = connected;
                     this.updateConnectionStatus(connected, true);
@@ -4132,6 +4173,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     return connected;
                 } catch (error) {
                     console.warn('Failed to refresh PLC connection state:', error);
+                    if (this.isSimulating) return true;
                     this.isConnected = false;
                     this.updateConnectionStatus(false, false);
                     return false;
@@ -5240,7 +5282,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             getLastActiveTab() {
                 const savedTab = localStorage.getItem('plcControllerActiveTab');
                 // Valid tab names
-                const validTabs = ['modules', 'calibration', 'channels', 'wifi', 'firmware-update'];
+                const validTabs = ['modules', 'graph', 'calibration', 'channels', 'terminal', 'simulator', 'wifi', 'firmware-update', 'api-help'];
                 return validTabs.includes(savedTab) ? savedTab : 'modules';
             }
 
@@ -5330,11 +5372,6 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                     console.log('Loading simulator configuration from localStorage...');
                     this.loadSimulatorConfigFromLocalStorage();
                     
-                    // Wait a bit more for configuration to be applied, then check auto-start
-                    setTimeout(() => {
-                        console.log('Configuration loaded, checking auto-start...');
-                        this.autoRestoreSimulatorState();
-                    }, 100);
                 }, 500); // Small delay to ensure UI is ready
             }
 
@@ -5372,11 +5409,26 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 }
             }
 
-            startSimulator() {
+            async startSimulator() {
                 console.log('Starting simulator...');
-                
-                if (this.port && this.port.readable) {
-                    alert('Cannot start simulator while real PLC is connected. Disconnect first.');
+
+                if (!this.adminAuth.isAdmin || this.simulatorRunning) {
+                    return;
+                }
+                let connected;
+                try {
+                    const response = await fetch('/api/status', { method: 'GET' });
+                    if (!response.ok) throw new Error(`Status request failed: ${response.status}`);
+                    const data = await response.json();
+                    if (typeof data.connected !== 'boolean') throw new Error('Invalid PLC connection status');
+                    connected = data.connected;
+                } catch (error) {
+                    alert(`Cannot start simulator: ${error.message}`);
+                    return;
+                }
+                if (!this.adminAuth.isAdmin || this.simulatorRunning) return;
+                if (connected) {
+                    alert('Cannot start simulator while real PLC is connected.');
                     return;
                 }
                 
@@ -5429,9 +5481,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 // Auto-save configuration when simulator starts
                 this.autoSaveSimulatorConfig();
                 
-                // Save simulator running state to localStorage
-                this.saveSimulatorStateToLocalStorage(true);
-                this.log('Simulator state saved - will auto-restore on next page load');
+                this.log('Simulator must be started manually after a page reload');
             }
 
             stopSimulator(manualStop = true) {
@@ -5777,6 +5827,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 this.pollingInterval = setInterval(() => {
                     if (this.simulatorRunning && this.isSimulating) {
                         this.updateVirtualValues();
+                        if (this.isRecording) this.recordGraphData();
                     }
                 }, this.pollingRate);
                 
@@ -7005,6 +7056,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 }
 
                 this.populateChannelSelector();
+                this.updateGraphLegend();
                 this.drawGraph();
             }
 
@@ -7052,6 +7104,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                         checkbox.type = 'checkbox';
                         checkbox.id = `graph_${channelKey}`;
                         checkbox.value = channelKey;
+                        checkbox.checked = this.selectedChannels.includes(channelKey);
                         checkbox.onchange = () => this.toggleChannelSelection(channelKey, checkbox.checked);
 
                         const label = document.createElement('label');
@@ -7203,7 +7256,11 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
 
                 // Restart polling with new rate if connected
                 if (this.isConnected) {
-                    this.startPolling();
+                    if (this.isSimulating) {
+                        this.startVirtualPolling();
+                    } else {
+                        this.startPolling();
+                    }
                     this.log(`Update rate changed to ${newRate}ms - Serial polling and graph recording updated`);
                 } else {
                     this.log(`Update rate set to ${newRate}ms - Will apply when connected`);

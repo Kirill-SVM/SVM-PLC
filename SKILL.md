@@ -1,6 +1,6 @@
 # SVM-PLC Custom Firmware Skill
 
-Use this skill with any AI coding assistant to turn a user's machine description into a private SVM-PLC firmware project. The base firmware starts on Module View and has no machine-specific GUI. A custom GUI can replace that startup view while retaining access to the boilerplate tabs: Module View, Channel Config, Calibration, WLAN Setup, and Firmware Update.
+Use this skill with any AI coding assistant to turn a user's machine description into a private SVM-PLC firmware project. The base firmware starts on Module View and has no machine-specific GUI. A custom GUI can replace that startup view while retaining access to the boilerplate tabs: Module View, Graph, Channel Config, Terminal, Simulator, Calibration, WLAN Setup, Firmware Update, and API Help.
 
 ## Operating procedure for the AI
 
@@ -23,7 +23,7 @@ If the AI environment cannot access GitHub Actions artifacts, give the user the 
 - `src/main.cpp` contains the ESP32 firmware, PLC serial communication, network setup, HTTP API routes, and firmware/filesystem update handlers.
 - `data/plc_control_esp32.html` is the browser UI served by the firmware. It contains the standard tabs, navigation, controller, and the optional custom GUI mount point.
 - `data/js/customMachineGui.js` is the single optional machine-GUI entry point. It is not a plugin system: there is no discovery, upload, or registration mechanism.
-- `data/js/adminAuth.js` handles administrator login for Calibration and Firmware Update.
+- `data/js/adminAuth.js` handles the browser-side administrator login for Calibration, Terminal, Simulator, and Firmware Update. This is not server-side API authentication.
 - `data/channelList.txt` is the web filesystem's default channel map. `SPIFFS/channelList.txt` is a tracked copy used by the firmware project.
 - `partitions.csv` defines the dual-OTA app slots and LittleFS size for the 4 MB flash.
 - `src/PLC_Web_API_Documentation.md` describes the existing HTTP API.

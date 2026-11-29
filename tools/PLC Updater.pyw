@@ -51,6 +51,13 @@ REBOOT_TIMEOUT = 90.0
 SETTINGS_FILE = Path.home() / ".svm_plc_updater.json"
 ESP_IMAGE_MAGIC = 0xE9
 
+PARTITION_LAYOUTS = {
+    "V1": {"ota_0": (0x10000, 0x140000), "ota_1": (0x150000, 0x140000),
+           "filesystem": (0x290000, 0x160000)},
+    "V2": {"ota_0": (0x10000, 0x180000), "ota_1": (0x190000, 0x180000),
+           "filesystem": (0x310000, 0x0E0000)},
+}
+
 
 # =============================================================================
 # discovery and device information
@@ -114,6 +121,12 @@ def discover(timeout: float = 2.0, local_ips: list[str] | None = None, port: int
     return found
 
 
+class HTTPStatusError(OSError):
+    def __init__(self, status: int, path: str):
+        super().__init__(f"HTTP {status} for {path}")
+        self.status = status
+
+
 def http_json(ip: str, path: str, timeout: float = HTTP_TIMEOUT, method: str = "GET"):
     host, _, port = ip.partition(":")
     c = http.client.HTTPConnection(host, int(port or 80), timeout=timeout)
@@ -122,15 +135,47 @@ def http_json(ip: str, path: str, timeout: float = HTTP_TIMEOUT, method: str = "
         r = c.getresponse()
         body = r.read()
         if r.status != 200:
-            raise OSError(f"HTTP {r.status} for {path}")
+            raise HTTPStatusError(r.status, path)
         return json.loads(body.decode("utf-8", "replace") or "{}")
     finally:
         c.close()
 
 
+def read_partition_layout(ip: str, timeout: float = HTTP_TIMEOUT) -> tuple[str, bool]:
+    """Return layout and whether it was verified. Only a missing endpoint implies legacy V1."""
+    try:
+        result = http_json(ip, "/api/partitions", timeout)
+    except HTTPStatusError as exc:
+        if exc.status == 404:
+            info = http_json(ip, "/api/info", timeout)
+            if not isinstance(info, dict) or not isinstance(info.get("esp32_info"), dict):
+                raise ValueError("invalid device information for legacy partition assumption")
+            version = info["esp32_info"].get("firmware_version")
+            if version is not None and not isinstance(version, str):
+                raise ValueError("invalid firmware version in device information")
+            major = re.match(r"^V([0-9]+)(?:\.|$)", version, re.IGNORECASE) if version else None
+            if major and major.group(1) != "1":
+                return "Unknown", False
+            return "V1", False
+        raise
+    if not isinstance(result, dict) or result.get("success") is not True:
+        raise ValueError("invalid partition response")
+    partitions = result.get("partitions")
+    if not isinstance(partitions, dict):
+        raise ValueError("partition information is missing")
+    for layout, expected in PARTITION_LAYOUTS.items():
+        if all(isinstance(partitions.get(name), dict)
+               and partitions[name].get("offset") == offset
+               and partitions[name].get("size") == size
+               for name, (offset, size) in expected.items()):
+            return layout, True
+    return "Unknown", True
+
+
 def read_versions(ip: str, timeout: float = HTTP_TIMEOUT) -> dict:
     """ESP firmware version, web interface version, MAC, PLC identification of one unit."""
-    out = {"fw": "", "web": "", "mac": "", "plc": "", "error": "", "confirmed": None}
+    out = {"fw": "", "web": "", "mac": "", "plc": "", "error": "", "confirmed": None,
+           "layout": "", "layout_verified": False, "layout_error": ""}
     try:
         info = http_json(ip, "/api/info", timeout)
         esp = info.get("esp32_info") or {}
@@ -145,6 +190,10 @@ def read_versions(ip: str, timeout: float = HTTP_TIMEOUT) -> dict:
         out["web"] = (http_json(ip, "/version.json", timeout).get("version") or "").strip() or "undefined"
     except (OSError, ValueError, http.client.HTTPException):
         out["web"] = "undefined"
+    try:
+        out["layout"], out["layout_verified"] = read_partition_layout(ip, timeout)
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        out["layout_error"] = str(exc)
     return out
 
 
@@ -152,11 +201,12 @@ def read_versions(ip: str, timeout: float = HTTP_TIMEOUT) -> dict:
 # image files
 # =============================================================================
 
-# partition table of the SVM-PLC (arduino-esp32 default.csv: app0/app1 1.25 MB, spiffs 1.375 MB)
-APP_PARTITION_SIZE = 0x140000
-FS_PARTITION_SIZE = 0x160000
 # the new firmware must accept the next update over the network again
 FIRMWARE_MARKERS = (b"SVM PLC Control", b"/api/firmware/update", b"/api/filesystem/update", b"/api/restart")
+
+def version_layout(version: str) -> str | None:
+    match = re.match(r"^V([12])(?:\.|$)", version, re.IGNORECASE)
+    return f"V{match.group(1)}" if match else None
 
 
 def check_esp_image(data: bytes) -> str:
@@ -210,8 +260,9 @@ def firmware_file_info(path: str) -> tuple[str, str]:
     problem = check_esp_image(data)
     if problem:
         return version, problem
-    if len(data) > APP_PARTITION_SIZE:
-        return version, f"too large for the firmware partition ({len(data)} > {APP_PARTITION_SIZE} bytes)"
+    max_size = max(layout["ota_0"][1] for layout in PARTITION_LAYOUTS.values())
+    if len(data) > max_size:
+        return version, f"too large for supported firmware partitions ({len(data)} > {max_size} bytes)"
     missing = [m.decode() for m in FIRMWARE_MARKERS if m not in data]
     if missing:
         return version, ("not an SVM-PLC firmware with network update (missing: " + ", ".join(missing)
@@ -245,8 +296,13 @@ def filesystem_file_info(path: str) -> tuple[str, str]:
     if block_size * block_count != len(data):
         return version, (f"file size {len(data)} does not match the filesystem ({block_count} x {block_size} "
                          "bytes) - file damaged or truncated")
-    if len(data) != FS_PARTITION_SIZE:
-        return version, f"image size {len(data)} does not fit the filesystem partition ({FS_PARTITION_SIZE} bytes)"
+    layout = next((name for name, parts in PARTITION_LAYOUTS.items()
+                   if len(data) == parts["filesystem"][1]), None)
+    if layout is None:
+        return version, f"unsupported filesystem partition size ({len(data)} bytes)"
+    version_family = version_layout(version)
+    if version_family and version_family != layout:
+        return version, f"filesystem version indicates {version_family} but image size indicates {layout}"
     if b"plc_control_esp32.html" not in data:
         return version, "web interface plc_control_esp32.html not found in the image"
     return version, ""
@@ -255,6 +311,45 @@ def filesystem_file_info(path: str) -> tuple[str, str]:
 # =============================================================================
 # update
 # =============================================================================
+
+def check_update_compatibility(ip: str, fw_file: str | None, fs_file: str | None) -> str:
+    """Return an error before any upload, or an empty string when the checks pass."""
+    if not fw_file and not fs_file:
+        return "no update files selected"
+    try:
+        layout, _verified = read_partition_layout(ip)
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        return f"could not check device partitions: {exc}"
+    if layout not in PARTITION_LAYOUTS:
+        return "device has an unknown partition layout; network update blocked"
+    parts = PARTITION_LAYOUTS[layout]
+    if fw_file:
+        version, problem = firmware_file_info(fw_file)
+        if problem:
+            return f"firmware: {problem}"
+        family = version_layout(version)
+        if family is None:
+            return "firmware version does not identify a supported V1 or V2 layout"
+        if family != layout:
+            return f"firmware {family} does not match device partition layout {layout}; USB repartition required"
+        try:
+            size = Path(fw_file).stat().st_size
+        except OSError as exc:
+            return f"firmware: {exc}"
+        if size > min(parts["ota_0"][1], parts["ota_1"][1]):
+            return f"firmware is too large for {layout} OTA slots"
+    if fs_file:
+        _version, problem = filesystem_file_info(fs_file)
+        if problem:
+            return f"filesystem: {problem}"
+        try:
+            size = Path(fs_file).stat().st_size
+        except OSError as exc:
+            return f"filesystem: {exc}"
+        if size != parts["filesystem"][1]:
+            return f"filesystem image does not match device partition layout {layout}; USB repartition required"
+    return ""
+
 
 def upload(ip: str, path: str, file_path: str, progress=None, timeout: float = UPLOAD_TIMEOUT) -> dict:
     """POST a .bin as multipart/form-data, streaming with progress(sent, total)."""
@@ -323,6 +418,9 @@ def update_unit(ip: str, fw_file: str | None, fs_file: str | None, do_restart: b
     say = status or (lambda _t: None)
     expect = expect or {}
     try:
+        problem = check_update_compatibility(ip, fw_file, fs_file)
+        if problem:
+            return False, problem
         for kind, path, endpoint in (("firmware", fw_file, "/api/firmware/update"),
                                      ("filesystem", fs_file, "/api/filesystem/update")):
             if not path:
@@ -384,10 +482,11 @@ def _ip_key(ip: str):
 
 if tk is not None:
     class UpdaterApp(tk.Tk):
-        COLS = ("sel", "open", "ip", "plc", "fw", "web", "mac", "status")
+        COLS = ("sel", "open", "ip", "plc", "fw", "web", "layout", "mac", "status")
         HEAD = {"sel": "Update", "open": "Browser", "ip": "IP address", "plc": "PLC identification", "fw": "ESP firmware",
-                "web": "Web interface", "mac": "MAC", "status": "Status"}
-        WIDTH = {"sel": 60, "open": 70, "ip": 135, "plc": 230, "fw": 105, "web": 105, "mac": 140, "status": 300}
+                "web": "Web interface", "layout": "Partitions", "mac": "MAC", "status": "Status"}
+        WIDTH = {"sel": 60, "open": 70, "ip": 135, "plc": 230, "fw": 105, "web": 105,
+                 "layout": 115, "mac": 140, "status": 300}
 
         def __init__(self):
             super().__init__()
@@ -550,7 +649,11 @@ if tk is not None:
                 else:
                     size = os.path.getsize(path)
                     mtime = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
-                    info.configure(text=f"version {version}  -  {size / 1024:.0f} kB, {mtime}",
+                    layout = (version_layout(version) if key == "fw" else
+                              next((name for name, parts in PARTITION_LAYOUTS.items()
+                                    if size == parts["filesystem"][1]), None))
+                    info.configure(text=f"version {version}  -  {layout or 'layout unknown'}"
+                                        f"  -  {size / 1024:.0f} kB, {mtime}",
                                    foreground="#13702b")
                     self.expect[key] = version
             if not self.use_fw.get() and not self.use_fs.get():
@@ -563,8 +666,11 @@ if tk is not None:
         def _row(self, ip: str):
             u = self.units[ip]
             mark = "☑" if u["selected"] else "☐"
-            vals = (mark, "Open ↗", ip, u.get("ident", ""), u.get("fw", ""), u.get("web", ""), u.get("mac", ""),
-                    u.get("status", ""))
+            layout = u.get("layout", "") or ("Unavailable" if u.get("layout_error") else "")
+            if layout == "V1" and not u.get("layout_verified"):
+                layout = "V1 (assumed)"
+            vals = (mark, "Open ↗", ip, u.get("ident", ""), u.get("fw", ""), u.get("web", ""), layout,
+                    u.get("mac", ""), u.get("status", ""))
             tag = u.get("tag") or ("" if u["selected"] else "off")
             if self.tree.exists(ip):
                 self.tree.item(ip, values=vals, tags=(tag,) if tag else ())
@@ -671,9 +777,16 @@ if tk is not None:
             for ip, ident in found.items():
                 v = infos[ip]
                 self.units[ip] = {"ident": ident, "fw": v["fw"], "web": v["web"], "mac": v["mac"],
+                                  "layout": v["layout"], "layout_verified": v["layout_verified"],
+                                  "layout_error": v["layout_error"],
                                   "selected": old_sel.get(ip, not v["error"]),
-                                  "status": f"not reachable: {v['error']}" if v["error"] else "",
-                                  "tag": "bad" if v["error"] else "", "unreachable": bool(v["error"])}
+                                  "status": (f"not reachable: {v['error']}" if v["error"] else
+                                             f"partition check failed: {v['layout_error']}" if v["layout_error"]
+                                             else "partition layout not reported; V1 assumed"
+                                             if v["layout"] == "V1" and not v["layout_verified"]
+                                             else "unsupported partition layout" if v["layout"] == "Unknown" else ""),
+                                  "tag": "bad" if v["error"] or v["layout_error"] or v["layout"] == "Unknown" else "",
+                                  "unreachable": bool(v["error"])}
                 self._row(ip)
             self.busy = False
             self.b_scan.configure(state=tk.NORMAL)
@@ -697,12 +810,17 @@ if tk is not None:
             what = " and ".join(x for x, on in (("firmware " + self.expect.get("fw", ""), self.use_fw.get()),
                                                  ("web interface " + self.expect.get("web", ""),
                                                   self.use_fs.get())) if on)
+            assumed = any(self.units[ip].get("layout") == "V1" and
+                          not self.units[ip].get("layout_verified") for ip in ips)
             if not messagebox.askyesno(APP_TITLE, f"Update {what} on {len(ips)} unit(s)?\n\n"
                                        + "\n".join(f"  {ip}  {self.units[ip]['ident']}" for ip in ips[:15])
                                        + ("\n  ..." if len(ips) > 15 else "")
+                                       + ("\n\nSome devices do not report partitions. V1 is assumed, not verified; "
+                                          "confirm their actual layout before proceeding." if assumed else "")
                                        + "\n\nThe units restart afterwards. Outputs of the PLCs may change "
                                          "state during the restart - make sure the test bench is safe "
-                                         "(stop TestBench first).", parent=self):
+                                         "(stop TestBench first). Filesystem uploads replace stored files, "
+                                         "including the channel list.", parent=self):
                 return
             self._save_settings()
             self.busy = True
@@ -756,7 +874,8 @@ if tk is not None:
         def _set_versions(self, ip, v):
             u = self.units.get(ip)
             if u is not None and not v["error"]:
-                u.update(fw=v["fw"], web=v["web"], mac=v["mac"] or u.get("mac", ""))
+                u.update(fw=v["fw"], web=v["web"], mac=v["mac"] or u.get("mac", ""),
+                         layout=v["layout"], layout_verified=v["layout_verified"], layout_error=v["layout_error"])
                 self._row(ip)
 
         def _update_done(self, ok, total, pilot_failed=False):

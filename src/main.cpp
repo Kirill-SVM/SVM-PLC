@@ -3092,12 +3092,37 @@ void setupAPIEndpoints() {
     server.send(200, "application/json", responseStr);
   }, handleFilesystemUpload);
   
+  server.on("/api/partitions", HTTP_GET, []() {
+    DynamicJsonDocument response(512);
+    response["success"] = true;
+    JsonObject partitions = response.createNestedObject("partitions");
+    const auto addPartition = [&partitions](const char* name, esp_partition_type_t type,
+                                            esp_partition_subtype_t subtype) {
+      const esp_partition_t* partition = esp_partition_find_first(type, subtype, nullptr);
+      if (partition != nullptr) {
+        JsonObject entry = partitions.createNestedObject(name);
+        entry["offset"] = partition->address;
+        entry["size"] = partition->size;
+      } else {
+        partitions[name] = nullptr;
+      }
+    };
+    addPartition("ota_0", ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0);
+    addPartition("ota_1", ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1);
+    addPartition("filesystem", ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS);
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
   // Get LAN configuration
   server.on("/api/lan/config", HTTP_GET, []() {
     DynamicJsonDocument response(1024);
     response["success"] = true;
     response["dhcp_enabled"] = lan_dhcp_enabled;
     response["ip_mode"] = lanIpModeName();           // dhcp | static | link-local | waiting
+    response["ethernet_initialized"] = ethernetActive;
+    response["link_up"] = ethernetActive && ETH.linkUp();
     response["current_ip"] = ethernetActive ? ETH.localIP().toString() : String("");
     response["ip"] = lan_ip;
     response["gateway"] = lan_gateway;

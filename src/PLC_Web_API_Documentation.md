@@ -44,6 +44,10 @@ reply:    00 00 00 F8 SVM PLC Virtual Simulator v1.0 S/N:12345
 
 This is a lightweight network-discovery mechanism used to find the PLC on the LAN without needing a prior HTTP request.
 
+### Partition layout
+
+`GET /api/partitions` returns `success` and `partitions`, with `ota_0`, `ota_1` and `filesystem` entries containing `offset` and `size` in bytes. An entry is `null` if that partition is absent. This reports the running device's actual table, not the layout expected by an arbitrary firmware image. Older firmware does not expose this endpoint.
+
 ## 2) Important API endpoints
 
 ### Status
@@ -331,7 +335,7 @@ With DHCP enabled (default) the PLC waits 15 s after link up for a DHCP answer. 
 
 To reach the PLC, the PC must be in `169.254.0.0/16` too (Windows adapter set to "obtain an IP address automatically" without DHCP server gets such an address after about a minute), or a DHCP server must run (e.g. the one in SVM TestBench).
 
-`/api/info` → `esp32_info.ip_mode` and `/api/lan/config` → `ip_mode`: `dhcp`, `static`, `link-local` or `waiting`; `/api/lan/config` → `current_ip`; `esp32_info.link_local_conflicts`: number of address conflicts found.
+`/api/info` → `esp32_info.ip_mode` and `/api/lan/config` → `ip_mode`: `dhcp`, `static`, `link-local` or `waiting`; `/api/lan/config` → `current_ip`, `ethernet_initialized` and `link_up` report Ethernet initialization and physical link state; `esp32_info.link_local_conflicts`: number of address conflicts found. The WLAN Setup page shows these LAN details and has a refresh button.
 
 ## Versions
 

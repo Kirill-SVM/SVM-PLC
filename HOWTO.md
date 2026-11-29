@@ -69,5 +69,8 @@ This copies the `V2.0.0` branch, including its [build workflow](./.github/workfl
 
 - The workflow builds the files; it does **not** upload them to the device.
 - Automatic OTA deployment is not configured. A hosted GitHub runner normally cannot reach a device on your private network, and the current device update interface is not protected for direct internet access.
+- Terminal and Simulator require the browser's admin login, as do Calibration and Firmware Update. This is a UI restriction, not server-side authentication; use only on a trusted network.
+- The Terminal tab sends raw ASCII commands to the PLC. Some commands can change outputs or settings; use them only when it is safe to do so.
+- The browser Simulator must be started manually after each page reload. It cannot start while a real PLC is connected and stops if one connects. It does not isolate custom GUIs or other clients that call the device's API directly, so do not rely on it for machine safety.
 - Machine control logic belongs in firmware code such as `src/main.cpp` or a dedicated module under `src/`. The custom screen belongs in `data/js/customMachineGui.js`; it must not be responsible for safety-critical behavior.
 - Change `version.txt` when preparing a new firmware version.
