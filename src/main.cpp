@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <ArduinoOTA.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include <Update.h>
 #include "esp_ota_ops.h"
@@ -1660,6 +1661,57 @@ String buildDeviceHostname() {
   return "SVM-PLC-" + mac;
 }
 
+String activeMdnsHostname = "plc";
+bool mdnsStarted = false;
+
+String buildLocalMdnsHostname() {
+  if (mdnsStarted) {
+    return activeMdnsHostname;
+  }
+
+  // Prefer plc.local on a normal local network; if it is already occupied,
+  // fall back to plc1.local, plc2.local, ... so the device remains easy to reach.
+  for (int suffix = 0; suffix < 16; ++suffix) {
+    String candidate = (suffix == 0) ? String("plc") : String("plc") + String(suffix);
+    String fqdn = candidate + ".local";
+    IPAddress resolvedIp;
+
+    bool nameTaken = false;
+    if ((WiFi.status() == WL_CONNECTED) || (ethernetActive && ETH.linkUp())) {
+      nameTaken = WiFi.hostByName(fqdn.c_str(), resolvedIp) == 1;
+    }
+
+    if (nameTaken) {
+      Serial.println("[MDNS] " + fqdn + " is already in use; trying next alias");
+      continue;
+    }
+
+    if (!MDNS.begin(candidate.c_str())) {
+      Serial.println("[MDNS] failed to begin for " + fqdn + "; trying next alias");
+      continue;
+    }
+
+    activeMdnsHostname = candidate;
+    mdnsStarted = true;
+    MDNS.setInstanceName(systemName.length() > 0 ? systemName : "SVM PLC Control");
+    MDNS.addService("http", "tcp", 80);
+    Serial.println("[MDNS] advertised as " + fqdn);
+    return activeMdnsHostname;
+  }
+
+  if (!MDNS.begin("plc")) {
+    Serial.println("[MDNS] warning: could not start mDNS service");
+    return activeMdnsHostname;
+  }
+
+  activeMdnsHostname = "plc";
+  mdnsStarted = true;
+  MDNS.setInstanceName(systemName.length() > 0 ? systemName : "SVM PLC Control");
+  MDNS.addService("http", "tcp", 80);
+  Serial.println("[MDNS] final fallback advertised as plc.local");
+  return activeMdnsHostname;
+}
+
 String fallbackApSsid() {
   String mac = WiFi.macAddress();
   mac.replace(":", "");
@@ -1722,6 +1774,9 @@ void updateAccessPointSsid() {
 }
 
 void maintainAccessPoint() {
+  // Keep the AP alive while the station is not connected or while AP mode is still
+  // enabled intentionally. Only stop the AP once AP mode is disabled and a valid
+  // STA connection is stable.
   if (!wifiApStarted || wifi_ap_enabled || !wifi_sta_enabled || WiFi.status() != WL_CONNECTED) {
     return;
   }
@@ -2019,9 +2074,9 @@ void resetWiFiConfig() {
 
 void setupOTA() {
   // OTA hostname
-  String hostname = buildDeviceHostname();
-  ArduinoOTA.setHostname(hostname.c_str());
-  Serial.println("OTA Hostname: " + hostname);
+  String hostname = buildLocalMdnsHostname();
+  ArduinoOTA.setHostname((hostname + ".local").c_str());
+  Serial.println("OTA Hostname: " + hostname + ".local");
   
   // OTA password (optional but recommended)
   ArduinoOTA.setPassword("plc123456");

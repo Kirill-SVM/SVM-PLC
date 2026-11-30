@@ -1,6 +1,6 @@
 # Simple SVM-PLC How-To
 
-This guide assumes you have an SVM-PLC with a pre-flashed ESP board using the V2 partition layout. Give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware; then update the board over your local network. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to create or update a private repository and use its Actions workflow.
+This guide assumes you have an SVM-PLC with a pre-flashed ESP board using the V2 partition layout. Give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware; then update the board over your local network. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to your GitHub account and the GitHub Actions workflow in your own fork.
 
 If your board is blank, unresponsive, or still uses the V1 partition layout, see [USB installation and recovery](#usb-installation-and-recovery) at the end.
 
@@ -31,7 +31,7 @@ For a board with the V2 layout:
 3. Download and extract the `SVM-PLC-...` artifact from the Actions run.
 4. Upload `firmware.bin` in the firmware section.
 5. Upload `littlefs.bin` in the filesystem section. For a complete update, upload both files. This replaces the stored web files, including the channel list; back up any changes first.
-6. Wait for both uploads to report success, then select **Reboot Now**.
+6. Wait for both uploads to report success. Uploading stages the new image but does not reboot the device automatically; select **Reboot Now** only after both uploads succeeded.
 7. After the device restarts, reload its web page and check that it works.
 
 Do not remove power during an upload. If an upload fails, read the error and ask the AI for help before rebooting. The [PLC Updater](./tools/README.md) is an alternative for finding and updating devices, with partition compatibility checks.
@@ -42,17 +42,19 @@ The browser updater cannot change partition tables or verify that an arbitrary i
 
 You can still create the private copy yourself; the AI can then work in it if your tool supports repository access.
 
-1. On GitHub, create a new repository under your account, set it to **Private**, and leave **Add a README** unchecked so it is empty.
-2. Open PowerShell or a terminal and run these commands. Replace `YOUR-USERNAME` and `YOUR-PRIVATE-REPO` with your GitHub username and new repository name:
+1. Create your own fork of the public SVM-PLC repository on GitHub. Use your personal GitHub account and keep the fork under that account. This is the repository you will edit and push to for your machine-specific work.
+2. Clone your fork locally and push the default `main` branch so the GitHub Actions workflow is available in your fork. The workflow is inherited from the upstream repo and will run there after your push.
+3. Open PowerShell or a terminal and run these commands, replacing `YOUR-USERNAME` and `YOUR-FORK-REPO` with your GitHub username and your fork name:
 
    ```sh
-   git clone --single-branch https://github.com/SVMtec/SVM-PLC.git my-machine
+   git clone --single-branch https://github.com/YOUR-USERNAME/YOUR-FORK-REPO.git my-machine
    cd my-machine
-   git remote set-url origin https://github.com/YOUR-USERNAME/YOUR-PRIVATE-REPO.git
-   git push -u origin main
+   git remote add upstream https://github.com/SVMtec/SVM-PLC.git
+   git fetch upstream
+   git branch --set-upstream-to=origin/main main
    ```
 
-This copies the default `main` branch, including its [build workflow](./.github/workflows/build.yml). A normal fork of the public repository stays public, so do not use a fork for private machine code.
+This keeps your machine project in your own repository and lets GitHub Actions build it from your fork. The workflow runs when you push commits to your fork, not when you only change a local clone. Do not use a normal fork as a private project for production code if you need the repository to remain private; this workflow assumes a personal fork where you keep your machine-specific changes and trigger builds from that fork.
 
 ## Important
 

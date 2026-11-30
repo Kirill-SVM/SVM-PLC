@@ -280,6 +280,70 @@
             padding: 8px 16px;
         }
 
+        .header.custom-gui {
+            margin-bottom: 10px;
+        }
+
+        .header.custom-gui .header-box {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 6px 6px 0;
+            margin-bottom: 0;
+        }
+
+        .header.custom-gui .header-top {
+            margin-bottom: 0;
+            justify-content: flex-end;
+        }
+
+        .header.custom-gui .header-logo,
+        .header.custom-gui .header-title,
+        .header.custom-gui .header-device-info,
+        .header.custom-gui .header-controls,
+        .header.custom-gui .connection-controls,
+        .header.custom-gui .header-channel-status,
+        .header.custom-gui .status-row {
+            display: none;
+        }
+
+        .header.custom-gui:not(.minimized) .header-logo,
+        .header.custom-gui:not(.minimized) .header-title,
+        .header.custom-gui:not(.minimized) .header-device-info,
+        .header.custom-gui:not(.minimized) .header-controls,
+        .header.custom-gui:not(.minimized) .connection-controls,
+        .header.custom-gui:not(.minimized) .header-channel-status,
+        .header.custom-gui:not(.minimized) .status-row {
+            display: block;
+        }
+
+        .header.custom-gui:not(.minimized) .header-logo,
+        .header.custom-gui:not(.minimized) .header-title,
+        .header.custom-gui:not(.minimized) .header-device-info,
+        .header.custom-gui:not(.minimized) .header-controls,
+        .header.custom-gui:not(.minimized) .connection-controls {
+            display: flex;
+        }
+
+        .header.custom-gui:not(.minimized) .header-box {
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            padding: 12px 16px;
+        }
+
+        .header.custom-gui:not(.minimized) .header-controls {
+            display: flex;
+            opacity: 1;
+            max-height: 200px;
+            padding-top: 10px;
+        }
+
+        .header.custom-gui:not(.minimized) .header-box {
+            margin-bottom: 10px;
+        }
+
         .header-controls {
             display: flex;
             justify-content: space-between;
@@ -2751,8 +2815,8 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                             <li><strong>POST /api/wifi/reset</strong> – Reset AP defaults.</li>
                             <li><strong>POST /api/wifi/reconnect</strong> – Attempt to reconnect the station to WiFi.</li>
                             <li><strong>POST /api/restart</strong> – Restarts the SVM-PLC device.</li>
-                            <li><strong>POST /api/firmware/update</strong> – Upload a firmware image (.bin) and reboot.</li>
-                            <li><strong>POST /api/filesystem/update</strong> – Upload a LittleFS image (.bin) and reboot.</li>
+                            <li><strong>POST /api/firmware/update</strong> – Upload a firmware image (.bin). It stages the update and does not reboot automatically.</li>
+                            <li><strong>POST /api/filesystem/update</strong> – Upload a LittleFS image (.bin). It stages the update and does not reboot automatically.</li>
                         </ul>
                         <h4>Command Formats</h4>
                         <p><code>/api/command</code> can be called in any of these ways:</p>
@@ -2967,6 +3031,7 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             const header = document.querySelector('.header');
             const minimizeBtn = document.getElementById('headerMinimizeBtn');
             const icon = minimizeBtn.querySelector('.minimize-icon');
+            const customGuiHeader = header && header.classList.contains('custom-gui');
             
             const isMinimized = header.classList.contains('minimized');
             
@@ -2974,13 +3039,13 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
                 // Expand header
                 header.classList.remove('minimized');
                 icon.textContent = '▲';
-                minimizeBtn.title = 'Minimize header';
+                minimizeBtn.title = customGuiHeader ? 'Hide header' : 'Minimize header';
                 console.log('Header expanded');
             } else {
                 // Minimize header
                 header.classList.add('minimized');
                 icon.textContent = '▼';
-                minimizeBtn.title = 'Expand header';
+                minimizeBtn.title = customGuiHeader ? 'Show header' : 'Expand header';
                 console.log('Header minimized');
             }
             
@@ -2995,15 +3060,25 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
         // Restore header minimize state from localStorage
         function restoreHeaderState() {
             try {
-                const isMinimized = localStorage.getItem('headerMinimized') === 'true';
-                if (isMinimized) {
-                    const header = document.querySelector('.header');
-                    const minimizeBtn = document.getElementById('headerMinimizeBtn');
-                    const icon = minimizeBtn.querySelector('.minimize-icon');
-                    
+                const header = document.querySelector('.header');
+                const minimizeBtn = document.getElementById('headerMinimizeBtn');
+                if (!header || !minimizeBtn) return;
+
+                const customGuiHeader = header.classList.contains('custom-gui');
+                const savedMinimizedValue = localStorage.getItem('headerMinimized');
+                const shouldMinimize = customGuiHeader
+                    ? (savedMinimizedValue === null ? true : savedMinimizedValue === 'true')
+                    : savedMinimizedValue === 'true';
+                const icon = minimizeBtn.querySelector('.minimize-icon');
+
+                if (shouldMinimize) {
                     header.classList.add('minimized');
-                    icon.textContent = '▼';
-                    minimizeBtn.title = 'Expand header';
+                    if (icon) icon.textContent = '▼';
+                    minimizeBtn.title = customGuiHeader ? 'Show header' : 'Expand header';
+                } else {
+                    header.classList.remove('minimized');
+                    if (icon) icon.textContent = '▲';
+                    minimizeBtn.title = customGuiHeader ? 'Hide header' : 'Minimize header';
                 }
             } catch (error) {
                 console.warn('Failed to restore header state:', error);
@@ -8015,10 +8090,22 @@ curl -X POST http://<host>/api/command -H "Content-Type: application/json" -d '{
             initializeHeaderVersion();
             initializeSystemName();
 
+            const hasCustomMachineGui = await plcController.initializeCustomMachineGui();
+            const header = document.querySelector('.header');
+            if (header && hasCustomMachineGui) {
+                header.classList.add('custom-gui');
+                header.classList.add('minimized');
+                const minimizeBtn = document.getElementById('headerMinimizeBtn');
+                if (minimizeBtn) {
+                    const icon = minimizeBtn.querySelector('.minimize-icon');
+                    if (icon) icon.textContent = '▼';
+                    minimizeBtn.title = 'Show header';
+                }
+            }
+
             // Restore header minimize state
             restoreHeaderState();
 
-            const hasCustomMachineGui = await plcController.initializeCustomMachineGui();
             
             // Initialize sub-tab system with last active tab
             const lastActiveTab = hasCustomMachineGui ? 'machine-gui' : plcController.getLastActiveTab();
