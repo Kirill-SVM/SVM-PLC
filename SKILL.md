@@ -1,3 +1,8 @@
+---
+name: svm-plc
+description: Use when a user describes a machine to be controlled by an SVM-PLC (WT32-ETH01/ESP32) and wants custom firmware or a machine GUI built from it in a private GitHub repository via GitHub Actions.
+---
+
 # SVM-PLC Custom Firmware Skill
 
 Use this skill with any AI coding assistant to turn a user's machine description into a private SVM-PLC firmware project. The base firmware starts on Module View and has no machine-specific GUI. A custom GUI can replace that startup view while retaining access to the boilerplate tabs: Module View, Graph, Channel Config, Terminal, Simulator, Calibration, WLAN Setup, Firmware Update, and API Help.
