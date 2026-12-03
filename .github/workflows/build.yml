@@ -24,7 +24,9 @@ jobs:
         run: python -m pip install platformio==6.2.0
 
       - name: Build firmware and LittleFS image
-        run: pio run -e wt32-eth01
+        run: |
+          pio run -e wt32-eth01
+          pio run -e wt32-eth01 --target buildfs
 
       - name: Upload firmware images
         uses: actions/upload-artifact@v4

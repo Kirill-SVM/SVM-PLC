@@ -1,8 +1,8 @@
 # Simple SVM-PLC How-To
 
-This guide assumes you have an SVM-PLC with a pre-flashed ESP board using the V2 partition layout. Give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware; then update the board over your local network. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to your GitHub account and the GitHub Actions workflow in your own fork.
+This guide assumes you have an SVM-PLC with a pre-flashed ESP board using the V1 partition layout. Give an AI the SVM-PLC skill, describe your machine, and let the AI prepare and build your firmware; then update the board over your local network. You do not need PlatformIO or the ESP32 toolchain installed. You do need a GitHub account, and the AI must have authorized access to your GitHub account and the GitHub Actions workflow in your own fork.
 
-If your board is blank, unresponsive, or still uses the V1 partition layout, see [USB installation and recovery](#usb-installation-and-recovery) at the end.
+If your board is blank, unresponsive, or uses the V2 partition layout, see [USB installation and recovery](#usb-installation-and-recovery) at the end.
 
 ## 1. Give the skill to your AI
 
@@ -24,7 +24,7 @@ You must authorize the AI's GitHub integration or terminal access for it to do t
 
 The AI should give you the successful Actions run or artifact link and prompt you to install the images. Keep the device powered and connected to your trusted local network; do not expose its update page to the public internet. Make the machine safe before updating: restarting the PLC can change its outputs.
 
-For a board with the V2 layout:
+For a board with the V1 layout:
 
 1. Open the SVM-PLC web page in your browser.
 2. Open **Firmware Update** and sign in if prompted.
@@ -36,7 +36,7 @@ For a board with the V2 layout:
 
 Do not remove power during an upload. If an upload fails, read the error and ask the AI for help before rebooting. The [PLC Updater](./tools/README.md) is an alternative for finding and updating devices, with partition compatibility checks.
 
-The browser updater cannot change partition tables or verify that an arbitrary image matches the board. Do not upload V2 images to a V1 or unknown layout; use the USB procedure below to migrate a V1 board. Some older V2 firmware cannot report its layout, so confirm it before updating.
+The browser updater cannot change partition tables or verify that an arbitrary image matches the board. Do not upload these V1-layout images to a V2 or unknown layout; use the USB procedure below to migrate a V2 board. Some older firmware cannot report its layout, so confirm it before updating.
 
 ## If the AI cannot access GitHub
 
@@ -68,7 +68,7 @@ This keeps your machine project in your own repository and lets GitHub Actions b
 
 ## USB installation and recovery
 
-Use this option for a blank WT32-ETH01 board, a device that cannot be updated over the network, or a V1 device migrating to the V2 partition layout. Network updates cannot change the partition table. The images and addresses below are for the WT32-ETH01 target configured in this project, not arbitrary ESP boards.
+Use this option for a blank WT32-ETH01 board, a device that cannot be updated over the network, or a V2 device migrating to the V1 partition layout. Network updates cannot change the partition table. The images and addresses below are for the WT32-ETH01 target configured in this project, not arbitrary ESP boards.
 
 Make the machine safe and back up any needed settings and channel lists first. Repartitioning or erasing flash can destroy stored data; an erase-all operation also removes saved network and other settings.
 
@@ -81,8 +81,8 @@ Make the machine safe and back up any needed settings and channel lists first. R
    | `bootloader.bin` | `0x1000` |
    | `partitions.bin` | `0x8000` |
    | `firmware.bin` | `0x10000` |
-   | `littlefs.bin` | `0x310000` |
+   | `littlefs.bin` | `0x290000` |
 
 4. Restart the board and confirm that its web page loads. Configure network settings again if they were erased.
 
-Once the V2 layout is installed, subsequent updates can use the network procedure above.
+Once the V1 layout is installed, subsequent updates can use the network procedure above.
