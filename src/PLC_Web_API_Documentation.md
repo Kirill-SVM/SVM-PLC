@@ -189,6 +189,28 @@ Response includes:
 - `value`
 - `response`
 
+### Machine valve (Controller DO5)
+```bash
+curl "http://<PLC_IP>/api/machine/valve"
+curl "http://<PLC_IP>/api/machine/valve?mode=manual&open=1"
+curl "http://<PLC_IP>/api/machine/valve?mode=auto"
+```
+
+Returns the valve controller status; optional `mode=auto|manual` and `open=0|1` change it first. `open` is only accepted in manual mode. Invalid input returns `success: false` with `message`.
+
+AUTO opens the valve above 200 Pa and closes it below 100 Pa. A missing `AI2_P` module or a non-numeric/non-finite P1 value for 3 consecutive polls is a fault and opens the valve (a single bad poll holds the current state). In manual mode, more than 500 Pa forces the valve open and switches back to auto.
+
+Response includes:
+- `success`, `message` (on error)
+- `mode` (`auto` or `manual`)
+- `valve_open` (desired state)
+- `valve_output` (DO5 readback, `null` if unknown or stale)
+- `pressure_pa` (`null` if unknown or stale), `pressure_ok`
+- `fault`
+- `fresh` (PLC connected and polled within the last 2 s; when false, `pressure_*` and `valve_output` are not reported)
+
+A request is validated completely before anything is applied. Closing the valve manually while a fault is active is stored but returns `success: true` with message `Sensor fault: valve held open`.
+
 ### Upload channel list file
 ```bash
 curl -F "file=@channelList.csv" http://<PLC_IP>/api/upload

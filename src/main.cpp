@@ -19,6 +19,7 @@
 #include "LittleFS.h"
 #include <ArduinoJson.h>
 #include <stdlib.h>
+#include <cmath>
 #include <time.h>
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
@@ -1321,6 +1322,106 @@ void savePlcPollConfig() {
   preferences.end();
 }
 
+// Machine valve control: Controller DO5 vents the tank. AUTO: open > 200 Pa, close < 100 Pa
+// (hysteresis). Any pressure fault (AI2_P missing / P1 unparseable) opens the valve.
+// MANUAL: operator choice, but > 500 Pa forces open and returns to AUTO.
+#define VALVE_DO_CHANNEL 5  // Controller (module 0), value index 4 = DO5
+#define VALVE_OPEN_PA 200.0f
+#define VALVE_CLOSE_PA 100.0f
+#define VALVE_FORCE_PA 500.0f
+#define VALVE_CMD_MIN_GAP_MS 500
+#define VALVE_CMD_UNKNOWN_GAP_MS 5000  // DO5 readback unknown
+#define VALVE_FAULT_POLLS 3            // consecutive bad polls before fault
+
+struct ValveState {
+  bool manual = false;
+  bool manualOpen = false;
+  bool desiredOpen = false;  // after boot: closed, then follows pressure
+  float pressurePa = 0.0f;
+  bool pressureOk = false;
+  bool fault = false;
+  int output = -1;           // DO5 readback, -1 unknown
+  uint32_t lastCmdMs = 0;
+  uint32_t lastStepMs = 0;   // 0 = no poll evaluated yet
+  uint8_t badPolls = 0;
+};
+ValveState valve;
+portMUX_TYPE valveMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Value lines of a '?' reply (same convention as /api/data): [0] = timestamp, then one per module.
+static void splitPlcValueLines(const String& data, std::vector<String>& out) {
+  int pos = 0;
+  while (pos < (int)data.length()) {
+    int end = data.indexOf('\n', pos);
+    if (end == -1) end = data.length();
+    String line = data.substring(pos, end);
+    line.replace("\r", "");
+    line.trim();
+    if (line.length() > 0 && line != ">") out.push_back(line);
+    pos = end + 1;
+  }
+}
+
+static bool plcLineField(const String& line, int index, String& out) {
+  int pos = 0;
+  for (int i = 0; i < index; i++) {
+    pos = line.indexOf('\t', pos);
+    if (pos == -1) return false;
+    pos++;
+  }
+  int end = line.indexOf('\t', pos);
+  out = line.substring(pos, end == -1 ? line.length() : end);
+  out.trim();
+  return true;
+}
+
+// Called by plcPollTask after each successful '?' (same task, so serial I/O stays coordinated).
+void valveControlStep(const String& valuesData, const std::vector<String>& moduleNames) {
+  std::vector<String> lines;
+  splitPlcValueLines(valuesData, lines);
+
+  float pa = 0.0f;
+  bool paOk = false;
+  int output = -1;
+  String f;
+  float dov = 0.0f;
+  if (lines.size() > 1 && plcLineField(lines[1], VALVE_DO_CHANNEL - 1, f) && parseFloatStrict(f, dov) && std::isfinite(dov)) {
+    output = dov >= 0.5f ? 1 : 0;
+  }
+  for (size_t i = 0; i < moduleNames.size() && i + 1 < lines.size(); i++) {
+    String name = moduleNames[i];
+    name.toUpperCase();
+    if (name.startsWith("AI2_P")) {
+      paOk = plcLineField(lines[i + 1], 0, f) && parseFloatStrict(f, pa) && std::isfinite(pa);
+      break;
+    }
+  }
+
+  bool desired, send;
+  uint32_t now = millis();
+  portENTER_CRITICAL(&valveMux);
+  valve.pressureOk = paOk;
+  valve.pressurePa = paOk ? pa : 0.0f;
+  valve.badPolls = paOk ? 0 : (valve.badPolls < VALVE_FAULT_POLLS ? valve.badPolls + 1 : VALVE_FAULT_POLLS);
+  valve.fault = valve.badPolls >= VALVE_FAULT_POLLS;
+  valve.output = output;
+  valve.lastStepMs = now;
+  if (paOk && valve.manual && pa > VALVE_FORCE_PA) valve.manual = false;
+  if (valve.fault) valve.desiredOpen = true;
+  else if (valve.manual) valve.desiredOpen = valve.manualOpen;
+  else if (!paOk) {}  // short dropout: hold state
+  else if (pa > VALVE_OPEN_PA) valve.desiredOpen = true;
+  else if (pa < VALVE_CLOSE_PA) valve.desiredOpen = false;
+  desired = valve.desiredOpen;
+  send = (output != (desired ? 1 : 0)) && (now - valve.lastCmdMs >= (output < 0 ? VALVE_CMD_UNKNOWN_GAP_MS : VALVE_CMD_MIN_GAP_MS));
+  if (send) valve.lastCmdMs = now;
+  portEXIT_CRITICAL(&valveMux);
+
+  if (send) {
+    plc.sendCommand("s 0 " + String(VALVE_DO_CHANNEL) + (desired ? " 1" : " 0"), SET_COMMAND_TIMEOUT);
+  }
+}
+
 // Background poll: modules do not change while the PLC is powered (no hot swap),
 // so LIST is read once after each (re)connect; afterwards only '?' is sent at a
 // fixed period of plcPollIntervalMs (0 = back to back with PLC_POLL_MIN_GAP_MS pause).
@@ -1431,6 +1532,8 @@ void plcPollTask(void* parameter) {
       }
       xSemaphoreGive(plcSnapshotMutex);
     }
+
+    if (ok) valveControlStep(valuesData, moduleNames);
 
     // pacing: fixed period, but always a short pause for web requests
     TickType_t gap = pdMS_TO_TICKS(PLC_POLL_MIN_GAP_MS);
@@ -2543,6 +2646,62 @@ void setupAPIEndpoints() {
     response["plc_value"] = plcValue;
 
 
+    String responseStr;
+    serializeJson(response, responseStr);
+    server.send(200, "application/json", responseStr);
+  });
+
+  // Machine valve: status, and optional mode=auto|manual / open=0|1 (open only in manual mode)
+  server.on("/api/machine/valve", HTTP_GET, []() {
+    DynamicJsonDocument response(512);
+    String error, note;
+    String modeArg = server.arg("mode");
+    String openArg = server.arg("open");
+    modeArg.trim();
+    openArg.trim();
+    bool hasMode = server.hasArg("mode");
+    bool hasOpen = server.hasArg("open");
+
+    ValveState s;
+    portENTER_CRITICAL(&valveMux);
+    s = valve;
+    portEXIT_CRITICAL(&valveMux);
+
+    // validate the whole request before applying anything
+    bool manualAfter = hasMode ? (modeArg == "manual") : s.manual;
+    if (hasMode && modeArg != "auto" && modeArg != "manual") error = "mode must be auto or manual";
+    else if (hasOpen && openArg != "0" && openArg != "1") error = "open must be 0 or 1";
+    else if (hasOpen && !manualAfter) error = "open is only accepted in manual mode";
+
+    if (error.length() == 0 && (hasMode || hasOpen)) {
+      bool wantOpen = (openArg == "1");
+      portENTER_CRITICAL(&valveMux);
+      if (hasMode) {
+        if (manualAfter && !valve.manual) valve.manualOpen = valve.desiredOpen;
+        valve.manual = manualAfter;
+      }
+      if (hasOpen) {
+        valve.manualOpen = wantOpen;
+        valve.desiredOpen = valve.fault || wantOpen;
+      }
+      s = valve;
+      portEXIT_CRITICAL(&valveMux);
+      if (hasOpen && !wantOpen && s.fault) note = "Sensor fault: valve held open";
+    }
+
+    bool fresh = plc.isConnected() && s.lastStepMs != 0 && (millis() - s.lastStepMs) < 2000;
+    response["success"] = error.length() == 0;
+    if (error.length() > 0) response["message"] = error;
+    else if (note.length() > 0) response["message"] = note;
+    response["mode"] = s.manual ? "manual" : "auto";
+    response["valve_open"] = s.desiredOpen;
+    if (fresh && s.output >= 0) response["valve_output"] = (s.output == 1);
+    else response["valve_output"] = nullptr;
+    if (fresh && s.pressureOk) response["pressure_pa"] = s.pressurePa;
+    else response["pressure_pa"] = nullptr;
+    response["pressure_ok"] = fresh && s.pressureOk;
+    response["fault"] = s.fault;
+    response["fresh"] = fresh;
     String responseStr;
     serializeJson(response, responseStr);
     server.send(200, "application/json", responseStr);
