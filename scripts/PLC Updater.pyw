@@ -54,8 +54,6 @@ ESP_IMAGE_MAGIC = 0xE9
 PARTITION_LAYOUTS = {
     "V1": {"ota_0": (0x10000, 0x140000), "ota_1": (0x150000, 0x140000),
            "filesystem": (0x290000, 0x160000)},
-    "V2": {"ota_0": (0x10000, 0x180000), "ota_1": (0x190000, 0x180000),
-           "filesystem": (0x310000, 0x0E0000)},
 }
 
 
@@ -205,7 +203,7 @@ def read_versions(ip: str, timeout: float = HTTP_TIMEOUT) -> dict:
 FIRMWARE_MARKERS = (b"SVM PLC Control", b"/api/firmware/update", b"/api/filesystem/update", b"/api/restart")
 
 def version_layout(version: str) -> str | None:
-    match = re.match(r"^V([12])(?:\.|$)", version, re.IGNORECASE)
+    match = re.match(r"^V(1)(?:\.|$)", version, re.IGNORECASE)
     return f"V{match.group(1)}" if match else None
 
 
@@ -301,6 +299,8 @@ def filesystem_file_info(path: str) -> tuple[str, str]:
     if layout is None:
         return version, f"unsupported filesystem partition size ({len(data)} bytes)"
     version_family = version_layout(version)
+    if version != "unknown (no version.json)" and version_family is None:
+        return version, f"unsupported filesystem version ({version})"
     if version_family and version_family != layout:
         return version, f"filesystem version indicates {version_family} but image size indicates {layout}"
     if b"plc_control_esp32.html" not in data:
@@ -329,7 +329,7 @@ def check_update_compatibility(ip: str, fw_file: str | None, fs_file: str | None
             return f"firmware: {problem}"
         family = version_layout(version)
         if family is None:
-            return "firmware version does not identify a supported V1 or V2 layout"
+            return "firmware version does not identify the supported V1 layout"
         if family != layout:
             return f"firmware {family} does not match device partition layout {layout}; USB repartition required"
         try:
